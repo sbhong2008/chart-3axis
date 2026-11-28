@@ -662,8 +662,10 @@ function waveGroups(){const on=degOn(),g=new Map();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
     const par=DEGO[DEGO.indexOf(deg)-1];   // 한 단계 위 등급
+    const pl=new Map(((ew.lv.find(x=>x[0]===par)||[])[1]||[]).map(x=>[x[0]+'|'+x[4],x[1]]));   // 위 등급 파동(끝|방향 → 표기, 시작은 차트 창에서 잘릴 수 있어 끝으로 맞춤)
     for(const [e,lab,live,st,up,dup] of legs){
-      if(dup&&on.has(par)){prev=null;continue}   // 하위로 안 쪼개진 파동 = 위 등급과 같은 구간·같은 문자 → 위 등급이 켜져 있으면 글자 생략
+      if(dup===2||dup&&on.has(par)){prev=null;continue}
+      if(dup&&!live&&pl.has(e+'|'+up)){const t=e>=firstT?snapT(e):null;prev=null;if(t)add(t,up?'aboveBar':'belowBar',par,pl.get(e+'|'+up));continue}   // 하위로 안 쪼개진 파동 = 위 등급 파동 그 자체 → 위 등급 표기·색으로(마이너 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임)   // 2 = 원칙대로 라벨을 붙일 수 없는 하위(충격인데 하위 3개 등) → 틀린 글자 대신 생략   // 하위로 안 쪼개진 파동 = 위 등급과 같은 구간·같은 문자 → 위 등급이 켜져 있으면 글자 생략
       if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
       const t=e>=firstT?snapT(e):null;prev=null;
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}

@@ -92,6 +92,8 @@ WK_RG = False                  # 주봉 등급에도 다시 묶기·얕은 조�
 SHALLOW_W = 1.0               # 얕고 짧은 2·4파 감점(조정 미완)
 REGROUP = True                 # 상위 파동 안 하위 수를 원칙(충격 5·조정 3)대로 다시 묶기
 EXT_FIT = False                # 연장 묶음 안 하위 수 구조(5-3-5-3-5 등)까지 맞아야 연장 표기
+ENF_MERGE = False              # 주봉 완료 파동 위반: True = 하위 다리를 합쳐 고침(전환점 손실), False = 틀린 하위 라벨 숨김
+ENFORCE = True                 # 불변 원칙 강제: 상위 경계에서 1(A)부터·3대 규칙 위반 라벨은 그 안에서 다시 묶음
 WK_EXT = True                  # 주봉 등급: 하위가 원칙보다 많으면(연장) 전환점은 그대로 두고 라벨만 '(3)의 1~5'처럼 연장 표기
 CH_W, VOL_W, EXT_W = 0.5, 0.5, 0.5   # 궤도선·거래량·연장 뒤 되돌림 지침 가중치
 FIB_W = 0.5                    # 피보나치·교대 지침 가중치
@@ -488,6 +490,26 @@ def _ext_plan(units, sizes, keys):
     return plan
 
 
+def _span_ok(units, sizes, keys):
+    """합친 묶음이 구간 극점을 지키는가: 묶음 끝 = 그 구간 극점(넘는 하위 꼭지 없음), 충격(1·3·5·C) 묶음은 시작도 극점,
+    조정 묶음은 시작을 넘는 폭이 묶음 크기의 38.2% 이내(확장 플랫 허용 폭)"""
+    i = 0
+    for z, k in zip(sizes, keys):
+        g = units[i:i + z]
+        i += z
+        if z == 1:
+            continue
+        a, b = g[0]['pa'], g[-1]['pb']
+        d = 1 if b > a else -1
+        ps = [x['pb'] for x in g[:-1]]
+        if any(d * (p - b) > 1e-12 for p in ps):
+            return False
+        lim = 0 if k in '135C' else .382 * abs(b - a)
+        if any(d * (a - p) > lim + 1e-12 for p in ps):
+            return False
+    return True
+
+
 def _best_split(units, motive, pk, ext=False):
     """units(하위 다리)를 원칙대로 묶음: 충격 = 5개(3대 규칙·5-3-5-3-5), 조정 = 3개(지그재그 5-3-5·플랫 3-3-5, B ≤ A 161.8%).
     규칙을 지키는 묶음 중 구조(fits)·실무 비율이 가장 잘 맞는 것, 없으면 None."""
@@ -498,6 +520,8 @@ def _best_split(units, motive, pk, ext=False):
     best, bs = None, None
     for sizes in _odd_parts(n, t):
         if ext and _ext_plan(units, sizes, '12345' if motive else 'ABC') is None:
+            continue
+        if not _span_ok(units, sizes, '12345' if motive else 'ABC'):
             continue                                         # 연장 표기: 묶음 안 하위 다리도 원칙대로 라벨이 붙어야 함
         g = _merge(units, sizes)
         p = [g[0]['pa']] + [x['pb'] for x in g]
@@ -579,6 +603,111 @@ def extlabel(parent, mid):
                     c['xg'] = gk
 
 
+def _groups(kids):
+    """연장 표기(xg)로 묶인 하위 다리를 한 파동으로 합쳐 (라벨, 파동) 목록으로"""
+    out, run = [], []
+    for c in kids + [None]:
+        if c is not None and c.get('xg') and run and run[-1].get('xg') == c['xg']:
+            run.append(c)
+            continue
+        if run:
+            g = _merge(run, [len(run)])[0] if len(run) > 1 else run[0]
+            out.append((run[0]['xg'] if len(run) > 1 or run[0].get('xg') else run[0]['k'], g))
+        run = [c] if c is not None else []
+    return out
+
+
+def valid(P, kids):
+    """불변 원칙 검사: 상위 파동 안 하위 라벨이 1(A)부터 순서대로이고, 충격이면 3대 규칙(진행 중이면 앞부분 규칙)을 지키는가"""
+    motive = P['k'] in '135C' or (P['k'] == 'A' and P['m'] == 5)
+    gs = _groups(kids)
+    ks, us = ''.join(k for k, _ in gs), [u for _, u in gs]
+    if len(gs) == 1:
+        return ks in ('1', 'A') if P['live'] else (ks == P['k'] or ks in ('1', 'A'))
+    if P['live']:
+        if motive:
+            return '12345'.startswith(ks) and part_ok(us[:4], P['k'])
+        return any(p.startswith(ks) for p in ('ABC', 'ABCDE', 'ABCXABC'))
+    if motive:
+        return ks == '12345' and (imp_ok(us) or fits(ks, us, P['k']) and all(u['m'] in (1, 3) for u in us))
+    return ks in ('ABC', 'ABCDE', 'ABCXABC')
+
+
+def _best_partial(units, motive, pk):
+    """진행 중 상위 파동: 하위 다리를 앞부분 규칙(part_ok)을 지키는 1~5(A~C) 묶음으로 — 전환점을 많이 남기는 묶음 우선"""
+    n, t = len(units), (5 if motive else 3)
+    best, bs = None, None
+    for tt in range(min(n, t), 0, -1):
+        for sizes in _odd_parts(n, tt) if n <= 41 else ():
+            if not _span_ok(units, sizes, ('12345' if motive else 'ABC')[:tt]):
+                continue
+            g = _merge(units, sizes)
+            p = [g[0]['pa']] + [x['pb'] for x in g]
+            w = [abs(p[i + 1] - p[i]) for i in range(tt)]
+            if motive:
+                if tt > 1 and not part_ok(g[:4], pk):
+                    continue
+                keys = '12345'[:tt]
+            else:
+                if tt > 1 and w[1] > B_HARD * w[0]:
+                    continue
+                keys = 'ABC'[:tt]
+            sc = tt + 2.0 * fits(keys, g, pk) - .1 * max(sizes)
+            if bs is None or sc > bs:
+                best, bs = (g, keys), sc
+    if best:
+        for x, k in zip(*best):
+            x['k'] = k
+        return best[0]
+    return None
+
+
+def tail(P, kids):
+    """시작이 자료 창 앞에서 잘린 완료 상위 파동: 보이는 하위 다리를 끝에 맞춰 라벨(충격 = …3·4·5, 조정 = …B·C).
+    하위가 원칙 수보다 많으면 끝 다리들을 원칙 수로 묶은 것처럼 볼 수 없으므로 라벨 숨김."""
+    motive = P['k'] in '135C' or (P['k'] == 'A' and P['m'] == 5)
+    keys = '12345' if motive else 'ABC'
+    n = len(kids)
+    for c in kids:
+        c.pop('xg', None)
+    if n > len(keys) or kids[-1]['up'] != P['up']:
+        for c in kids:
+            c['hide'] = 1
+        return
+    for c, k in zip(kids, keys[-n:]):
+        c['k'] = k
+    if n == 1:
+        kids[0]['dup'] = 1
+
+
+def enforce(parent, mid, merge=True):
+    """불변 원칙 강제(마지막 단계): 상위 파동 안 하위 라벨이 원칙에 어긋나면(예: 새 하락 ① 안에 앞 상승의 (4)·(5)가 이어짐,
+    4파가 1파 영역 침범) 하위 다리를 원칙을 지키는 묶음으로 합침(그 상위 파동 안에서만 — 전환점 손실 최소).
+    못 고친 상위 파동 수를 돌려줌."""
+    bad = 0
+    for P in parent:
+        kids = [c for c in mid if c['s'] >= P['s'] and c['e'] <= P['e']]
+        if kids and P['s'] < 0 and not P['live'] and kids[-1]['e'] == P['e']:
+            tail(P, kids)                                    # 시작이 일봉 창 앞에서 잘린 상위 파동 = 보이는 하위는 끝부분(…4·5, …B·C)
+            continue
+        if not kids or kids[0]['s'] != P['s'] or (kids[-1]['e'] != P['e'] and not P['live']):
+            continue
+        if valid(P, kids):
+            continue
+        motive = P['k'] in '135C' or (P['k'] == 'A' and P['m'] == 5)
+        for c in kids:
+            c.pop('xg', None)
+        new = _best_partial(kids, motive, P['k']) if P['live'] else (_best_split(kids, motive, P['k']) if merge else None)
+        if new is None or not valid(P, new):
+            bad += 1                                         # 원칙대로 붙일 수 없음(예: 충격인데 하위 3개) → 틀린 라벨은 표시 안 함
+            for c in kids:
+                c['hide'] = 1
+            continue
+        i = mid.index(kids[0])
+        mid[i:i + len(kids)] = new
+    return bad
+
+
 def range_ext(H, L):
     """봉 구간 [a, b] 최고 고가(sg=+1)·최저 저가(sg=-1)를 O(1)로 답하는 표(희소 표)."""
     tabs = {1: [list(H)], -1: [list(L)]}
@@ -634,6 +763,8 @@ def count_all(H, L, C, th, degs, must=(), bar=False, V=None, rg=True, CH=None, C
         relabel(out[hi], out[lo])
         if ext:
             extlabel(out[hi], out[lo])                       # 원칙보다 하위가 많은 상위 파동 = 연장 표기(relabel이 건너뛴 것)
+        if ENFORCE:
+            enforce(out[hi], out[lo], ENF_MERGE if rg is not True else True)   # 그래도 원칙 위반이면 그 안에서만 묶어 고침(주봉 완료 파동은 숨김)
     return out
 
 
@@ -671,6 +802,14 @@ def weekly_count(H, L, C, V=None, CH=None, CL=None):
     return outs[max(range(len(outs)), key=lambda i: (sc[i], -abs(i - len(outs) // 2)))]
 
 
+def _extra(deg, x):
+    """lv 행 뒤 값: 6번째 = 1 상위와 같은 파동(위 등급 켜지면 글자 생략)·2 원칙대로 못 붙인 하위(글자 항상 생략), 7번째 = 속한 연장 파동 표기"""
+    d = 2 if x.get('hide') else (1 if x.get('dup') else 0)
+    if x.get('xg'):
+        return (d, sym(deg, x['xg']))
+    return (d,) if d else ()
+
+
 def analyze(daily, long_daily=None):
     """daily: 화면용 일봉(2년), long_daily: 주봉 계산용 장기 일봉(2000~, 없으면 daily).
     장기 자료가 있으면 주봉으로 인터미디에이트·프라이머리·사이클을 한 줄기로 세고, 그 경계를 일봉(마이너·마이뉴트)의
@@ -685,7 +824,7 @@ def analyze(daily, long_daily=None):
         for deg, legs in out.items():
             low = ORDER[ORDER.index(deg) + 1]
             rows = [(W[x['e']]['hd' if x['up'] else 'ld'], f"{sym(deg, x['xg'])}의 {sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
-                     W[x['s']]['ld' if x['up'] else 'hd'], int(x['up'])) + ((0, sym(deg, x['xg'])) if x.get('xg') else ()) for x in legs]
+                     W[x['s']]['ld' if x['up'] else 'hd'], int(x['up'])) + _extra(deg, x) for x in legs]
             res.append((deg, rows))
             for e, _, live, st, _, *_ in rows:
                 must.add(st)
@@ -712,11 +851,15 @@ def analyze(daily, long_daily=None):
             if REGROUP:
                 regroup(par, out[lo], out.get(DAILY_DEG[0]))
             relabel(par, out[lo])                            # 주봉 인터미디에이트 → 일봉 마이너
+            if ENFORCE:
+                enforce(par, out[lo])
             if REGROUP:
                 regroup(out[lo], out.get(DAILY_DEG[0], []))
             relabel(out[lo], out.get(DAILY_DEG[0], []))      # → 마이뉴트
+            if ENFORCE and DAILY_DEG[0] in out:
+                enforce(out[lo], out[DAILY_DEG[0]])
         for deg, legs in out.items():
-            res.append((deg, [(daily[x['e']]['time'], sym(deg, x['k']), int(x['live']), daily[x['s']]['time'], int(x['up'])) + ((1,) if x.get('dup') else ()) for x in legs]))
+            res.append((deg, [(daily[x['e']]['time'], sym(deg, x['k']), int(x['live']), daily[x['s']]['time'], int(x['up'])) + _extra(deg, x) for x in legs]))
     res.sort(key=lambda x: ORDER.index(x[0]))
     cur = [[deg, legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2]]
     return {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
