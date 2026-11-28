@@ -662,10 +662,12 @@ function waveGroups(){const on=degOn(),g=new Map();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
     const par=DEGO[DEGO.indexOf(deg)-1];   // 한 단계 위 등급
-    const pl=new Map(((ew.lv.find(x=>x[0]===par)||[])[1]||[]).map(x=>[x[0]+'|'+x[4],x[1]]));   // 위 등급 파동(끝|방향 → 표기, 시작은 차트 창에서 잘릴 수 있어 끝으로 맞춤)
+    const pl=new Map(((ew.lv.find(x=>x[0]===par)||[])[1]||[]).map(x=>[x[0]+'|'+x[4],x[5]===2?null:x[1]]));   // 위 등급 파동(끝|방향 → 표기, 시작은 차트 창에서 잘릴 수 있어 끝으로 맞춤, 숨긴 위 라벨 = null)
     for(const [e,lab,live,st,up,dup] of legs){
+      // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략, dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 위 등급이 켜져 있으면 생략
       if(dup===2||dup&&on.has(par)){prev=null;continue}
-      if(dup&&!live&&pl.has(e+'|'+up)){const t=e>=firstT?snapT(e):null;prev=null;if(t)add(t,up?'aboveBar':'belowBar',par,pl.get(e+'|'+up));continue}   // 하위로 안 쪼개진 파동 = 위 등급 파동 그 자체 → 위 등급 표기·색으로(마이너 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임)   // 2 = 원칙대로 라벨을 붙일 수 없는 하위(충격인데 하위 3개 등) → 틀린 글자 대신 생략   // 하위로 안 쪼개진 파동 = 위 등급과 같은 구간·같은 문자 → 위 등급이 켜져 있으면 글자 생략
+      // 위 등급이 꺼져 있으면 위 등급 표기·색으로(마이너 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임)
+      if(dup&&!live&&pl.has(e+'|'+up)){const pt=pl.get(e+'|'+up),t=e>=firstT?snapT(e):null;prev=null;if(t&&pt)add(t,up?'aboveBar':'belowBar',par,pt);continue}   // 위 라벨이 숨김이면 같은 파동인 하위도 생략
       if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
       const t=e>=firstT?snapT(e):null;prev=null;
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
@@ -744,7 +746,7 @@ function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'AB
 function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=bars.length-1,P=x=>fmtP(x);
   const px=(d,low)=>{const t=snapT(d);if(!t)return null;const b=bars[dayIdx.get(t)];return low?b.low:b.high};
   const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])=>[d,l]));
-  const pick=['마이너','인터미디에이트'].find(d=>lv[d]&&lv[d].length&&lv[d][lv[d].length-1][2]);   // 일봉 확인용 주 등급
+  const pick=['마이너','인터미디에이트'].find(d=>{const L=lv[d],x=L&&L[L.length-1];return x&&x[2]&&x[5]!==2});   // 숨긴(원칙대로 못 붙인) 진행 라벨은 제외   // 일봉 확인용 주 등급
   const now=[],act=[];let tone='y',eBull=false;
   // 추세(ADX)
   const rg=regimeName(N);now.push(`추세 <b>${rg}</b>(ADX ${adx[N]?.toFixed(0)??'-'})`);
