@@ -682,7 +682,7 @@ def valid(P, kids):
     return ks in ('ABC', 'ABCDE', 'ABCXABC')
 
 
-def _best_partial(units, motive, pk):
+def _best_partial(units, motive, pk, minbars=0):
     """진행 중 상위 파동: 하위 다리를 앞부분 규칙(part_ok)을 지키는 1~5(A~C) 묶음으로 — 전환점을 많이 남기는 묶음 우선"""
     n, t = len(units), (5 if motive else 3)
     best, bs = None, None
@@ -691,6 +691,8 @@ def _best_partial(units, motive, pk):
             if not _span_ok(units, sizes, ('12345' if motive else 'ABC')[:tt], live=units[-1]['live']):
                 continue
             g = _merge(units, sizes)
+            if minbars and any(x['e'] - x['s'] < minbars for x in g[:-1]):
+                continue                                     # 등급 기간 하한(끝난 묶음)
             p = [g[0]['pa']] + [x['pb'] for x in g]
             w = [abs(p[i + 1] - p[i]) for i in range(tt)]
             if motive:
@@ -799,6 +801,8 @@ def vis_abc(par, mid, low, trailing=True):
 
 TAIL_FLOOR = (.25, .4)          # 끝 구간 다시 세기: 앞 충격 마이너 파동 크기(중앙값) 대비 25% 미만 = 이 등급 아님, 40% 미만 감점(등급 비례)
 TAIL_CYCLE = 0.0               # 다시 센 구간 안에서 1~5 를 끝내고 A·B·C 로 넘어가는 감점(상승파는 연장·지연으로 유연하게, 사용자 11/29)
+TAIL_INT_FLOOR = (15, 30)      # 인터미디에이트 등급으로 셀 때: 끝난 파동 15거래일↑, 새 진행 파동 30거래일↑(또는 큰 움직임)
+TAIL_INT_T = 0                 # 다시 센 파동 기간 중앙값이 40거래일(약 2개월)↑ = 인터미디에이트 등급 → 그 안을 마이너로 나눔
 TAIL_RETR = (.236, .382)       # 새 반대 방향 파동 = 직전 파동 38.2% 이상 되돌림(23.6% 이상은 직전 파동 하위 구조 완성 때만)
 TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(계산 속도)
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
@@ -806,7 +810,7 @@ TAIL_TFLOOR = 5                # 같은 원칙(시간, 사용자 등급 기간�
 TAIL_LIVE_T = 10               # 새로 시작한 진행 중 마이너 파동: 10거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
-def _parse_tail(U, ref, si0=0):
+def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), relax=False):
     """끝 구간 다시 세기(사용자 원칙 11/29): 마지막 상승 5파 고점 T 뒤 단위 다리 U(첫 다리 = 하락)를
     문법 A·B·C → 1~5 → A·B·C … 로 나눔. 규칙을 지키는 해석 중 가장 세밀한(파동 수가 많은) 것을 고르고,
     규칙이 깨지면(예: 새 1·2파가 1파 시작 아래로 무너짐) 자연히 더 큰 A·B·C 로 다시 셈.
@@ -817,6 +821,8 @@ def _parse_tail(U, ref, si0=0):
     SEQ = 'ABC12345'
     DN = set('AC24')
     lo1, lo2 = TAIL_FLOOR
+    tfloor = TAIL_TFLOOR if tfloor is None else tfloor
+    live_t = TAIL_LIVE_T if live_t is None else live_t
 
     def wave_ok(i, j, k):
         d = -1 if k in DN else 1
@@ -832,6 +838,7 @@ def _parse_tail(U, ref, si0=0):
     # 노드: (점수, i, si, 경계 목록[(i, j, k)])
     beam = {(0, si0): [(0.0, [])]}
     dn0 = not U[0]['up']
+    lastlive = bool(U[-1].get('live', True))                 # 끝난 상위 파동 안을 나눌 때는 마지막 파동도 끝난 파동
     cl = U[-1].get('now', p[n])                              # 오늘 종가(로그)
     fitc = {}
 
@@ -856,8 +863,10 @@ def _parse_tail(U, ref, si0=0):
                 if js[-1] != n:
                     js.append(n)                             # 진행 중 마지막 파동은 길이 한도 없이(오래 이어지는 연장)
                 for j in js:
+                    if cuts and any(i < c < j for c in cuts):
+                        continue                             # 하위 등급이 끝낸 경계(하위 5파·C파 완료)를 가로지르는 파동 불가
                     jj = j                                   # 규칙에 쓸 파동 끝 피벗
-                    if j == n:
+                    if j == n and lastlive:
                         # 진행 중 파동: 끝 = 지금까지 극점(그 뒤 되돌림 중이어도 됨), 되돌림은 이 파동 시작을 안 넘음
                         jj = max(range(i + 1, n + 1), key=lambda x: (d_ * p[x], x))
                         if (jj - i) % 2 == 0 or d_ * (p[n] - p[i]) <= 0 or not wave_ok(i, jj, k):
@@ -867,15 +876,19 @@ def _parse_tail(U, ref, si0=0):
                     elif (j - i) % 2 == 0 or not wave_ok(i, j, k):
                         continue
                     w = abs(p[jj] - p[i])
-                    live = j == n
+                    live = j == n and lastlive
                     s2 = sc + 1.0 + w                        # 파동 수(세밀한 해석) + 크기 합(가장 큰 꺾임을 경계로)
-                    if (w < lo1 * ref or U[j - 1]['e'] - U[i]['s'] < TAIL_TFLOOR) and not live:
+                    if single:
+                        sh = (U[j - 1]['e'] - U[i]['s']) / ((U[-1]['e'] - U[0]['s']) or 1)
+                        s2 -= 3.0 * max(0.0, sh - .4)           # 한 묶음 안 파동 기간 비례(한 파동이 묶음의 40% 넘게 길면 감점)
+                    if (w < lo1 * ref or U[j - 1]['e'] - U[i]['s'] < tfloor) and not live:
                         continue                             # 등급 비례: 앞 충격의 마이너 파동보다 너무 작은 파동은 이 등급이 아님
                     s2 -= .5 if w < lo2 * ref and not live else 0.0
-                    if live and path:
-                        # 새로 시작한 진행 중 파동은 합리적인 움직임이 나와야 인정(사용자 11/29) — 아니면 앞 파동이 계속(연장):
+                    deep = bool(path) and (w >= TAIL_RETR[1] * abs(p[path[-1][1]] - p[path[-1][0]]) or i in cuts)
+                    if live and path and not deep:
+                        # 새로 시작한 진행 중 파동은 합리적인 움직임이 나와야 인정(직전 파동 38.2% 이상 되돌렸으면 기간과 관계없이 인정)(사용자 11/29) — 아니면 앞 파동이 계속(연장):
                         # 크기·기간 하한 + 오늘 종가가 앞 파동 안 마지막 되돌림 극점을 넘음(예: 5파 안 iv 저점 아래, C파 안 iv 고점 위)
-                        if w < lo1 * ref or (U[n - 1]['e'] - U[i]['s'] < TAIL_LIVE_T and w < ref):
+                        if w < lo1 * ref or (U[n - 1]['e'] - U[i]['s'] < live_t and w < ref):
                             continue                         # 마이너 = 수주: 2주 미만이면 앞 파동만큼 크게 움직여야 새 파동
                         pi_, pj_ = path[-1][0], path[-1][1]
                         cnt = [x for x in range(pi_, pj_) if U[x]['up'] != U[pi_]['up']]
@@ -889,9 +902,9 @@ def _parse_tail(U, ref, si0=0):
                         # 하위 구조가 완성됐을 때만(충격 = 하위 1~5, 조정 = 하위 3개↑), 그보다 얕으면 직전 파동의 연장
                         pi_, pj_, pk_ = path[-1]
                         rr = w / (abs(p[pj_] - p[pi_]) or 1e-9)
-                        if rr < TAIL_RETR[1]:
+                        if i not in cuts and rr < (TAIL_RETR[1] if not (single or relax) else .146):   # 이미 완성된 상위 파동 안 나누기 = 얕은 되돌림도 하위 2·4파(강한 추세)
                             done_ = (pj_ - pi_ >= 5 and fit5(pi_, pj_, pk_)) if pk_ in '135AC' else pj_ - pi_ >= 3
-                            if rr < TAIL_RETR[0] or not done_:
+                            if not (single or relax) and (rr < TAIL_RETR[0] or not done_):
                                 continue
                     # 같은 묶음(A·B·C 또는 1~5) 안 경계
                     blk = []
@@ -969,11 +982,15 @@ def _parse_tail(U, ref, si0=0):
                             if k == 'C' and not live and (dd * (top - p[jj]) < .236 * abs(top - bot)
                                                           or tb(jj) - tb(path[q][1]) < .15 * (tb(path[q][1]) - tb(path[q - 4][0]))):
                                 continue                     # 가격 23.6%·기간 15% 미만 조정 = 충격 안 쉼(연장)
+                    if single and j == n and not live and k != SEQ[(si0 + 4) % 8 if si0 == 3 else 2]:
+                        continue                             # 한 묶음만 셀 때: 끝난 파동은 5(C)로 끝나야 함
                     np_ = path + [(i, j, k)]
                     if j == n:
                         if best is None or s2 > best[0]:
                             best = (s2, np_)
                         continue
+                    if single and k == ('5' if si0 == 3 else 'C'):
+                        continue                             # 한 묶음(1~5 또는 A·B·C) 밖으로는 안 넘어감
                     lst = beam.setdefault((j, (si + 1) % 8), [])
                     lst.append((s2, np_))
                     lst.sort(key=lambda x: -x[0])
@@ -1123,6 +1140,57 @@ def _tail_full(par, mid, low, units, bear=False):
         g = _merge(U[i:j], [j - i])[0]
         g['k'] = k
         new.append(g)
+    inter = None
+    fin = [g for g in new if not g['live']] or new
+    if statistics.median(g['e'] - g['s'] for g in fin) >= TAIL_INT_T:
+        Ui = [dict(u, k='') for u in units if u['s'] >= L0]  # 인터미디에이트 기간(수개월)에 맞춘 하한으로 다시 셈
+        # 중첩 원칙: 마이너 단계에서 끝난 5파(→A)·C파(→1) 경계 = 인터미디에이트 경계(하위 완성이 상위 한 파동을 정리)
+        cuts = tuple(path[t][1] for t in range(len(path) - 1) if (path[t][2], path[t + 1][2]) in (('5', 'A'), ('C', '1')))
+        pi = _parse_tail(Ui, statistics.median(abs(g['pb'] - g['pa']) for g in fin), si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts)
+        if not pi and cuts:
+            pi = _parse_tail(Ui, statistics.median(abs(g['pb'] - g['pa']) for g in fin), si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts[-1:])
+        if pi:
+            new = []
+            for i, j, k in pi:
+                g = _merge(U[i:j], [j - i])[0]
+                g['k'] = k
+                new.append(g)
+        # 등급 = 기간(사용자 11/29: 인터미디에이트 수개월·마이너 수주·마이뉴트 수일): 다시 센 파동이 수개월이면 인터미디에이트,
+        # 그 안을 다시 1~5·A·B·C 로 나눠 마이너(되돌림 비율도 마이너끼리), 그 안 단위 다리 = 마이뉴트
+        inter, minor = new, []
+        gL = inter[-1]
+        if gL['live'] and (gL['k'] in '135') != bear and len(inter) >= 1:
+            # 진행 중 상위 충격 안 하위 5파가 끝나고 38.2%↑ 되돌림(A)이 시작됐으면 = 상위 파동도 거기서 끝(중첩 원칙)
+            kuL = [dict(u, k='') for u in units if u['s'] >= gL['s']]
+            if len(kuL) >= 6 and kuL[0]['up']:
+                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=3, relax=True)
+                if sp and len(sp) >= 6 and [x[2] for x in sp[-6:]] == list('12345A'):
+                    e5 = kuL[sp[-2][1] - 1]['e']
+                    g1 = _merge([u for u in U if gL['s'] <= u['s'] and u['e'] <= e5], [len([u for u in U if gL['s'] <= u['s'] and u['e'] <= e5])])[0]
+                    g1.update(k=gL['k'], live=False)
+                    rest = [u for u in U if u['s'] >= e5]
+                    g2 = _merge(rest, [len(rest)])[0]
+                    g2['k'] = {'1': '2', '3': '4', '5': 'A'}[gL['k']]
+                    inter = inter[:-1] + [g1, g2]
+        for g in inter:
+            ku = [dict(u, k='') for u in (units if True else U) if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
+            mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
+            sp = _parse_tail(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, si0=3 if mot else 0, single=True) if len(ku) >= 3 and ku[0]['up'] == (g['up'] != bear) else None
+            if sp:                                           # 인터미디에이트 안을 같은 규칙(마이너 기간·38.2% 되돌림)으로 한 묶음만
+                Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
+                sub = []
+                for i2, j2, k2 in sp:
+                    x = _merge(Ug[i2:j2], [j2 - i2])[0]
+                    x['k'] = k2
+                    sub.append(x)
+            else:
+                sub = _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']], minbars=TAIL_TFLOOR, prefer_abc=not bear)
+            if any(c.get('hide') for c in sub) or (len(sub) == 1 and not g['live']):
+                sub = [dict(g, dup=1)]                       # 원칙대로 못 나누면 = 같은 파동(마이너 글자 생략)
+            for c in sub:
+                c.pop('hide', None)
+            minor += sub
+        new = minor
     i0 = next((i for i, c in enumerate(mid) if c['e'] > L0), len(mid))
     if i0 < len(mid) and mid[i0]['s'] < L0:                  # 기준점을 가로지르는 앞 다리는 기준점에서 자름
         mid[i0] = dict(mid[i0], e=L0, pb=U[0]['pa'], live=False)
@@ -1135,15 +1203,18 @@ def _tail_full(par, mid, low, units, bear=False):
             j0 += 1
         sub = []
         for g in new:
-            sub += _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']])
+            sub += _label_kids(dict(g, k=g['k']), [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']])
         low[j0:] = sub
-    blocks, run = [], []
-    for g in new:
-        if run and g['k'] in 'A1':
-            blocks.append((run, 'cor' if run[0]['k'] == 'A' else 'imp'))
-            run = []
-        run.append(g)
-    blocks.append((run, 'cor' if run[0]['k'] == 'A' else 'imp'))
+    if inter:
+        blocks = [([g], 'lab' + g['k']) for g in inter]      # 인터미디에이트 행 = 다시 센 파동 그대로
+    else:
+        blocks, run = [], []
+        for g in new:
+            if run and g['k'] in 'A1':
+                blocks.append((run, 'cor' if run[0]['k'] == 'A' else 'imp'))
+                run = []
+            run.append(g)
+        blocks.append((run, 'cor' if run[0]['k'] == 'A' else 'imp'))
     jx = max([j for j, P in enumerate(par) if P['e'] <= L0] or [-1])
     return jx, blocks, dict(par[jx], anchor='full', e=L0) if jx >= 0 else None
 
@@ -1227,7 +1298,7 @@ def tail_abc(par, mid, low, units):
     return None
 
 
-def _sig_split(units, motive, pk):
+def _sig_split(units, motive, pk, minbars=0):
     """units 를 5개(충격, 3대 규칙)·3개(조정, B ≤ A 161.8%) 묶음으로 — 규칙을 지키는 묶음 중 파동 크기 합이 가장 큰 것(가장 큰 꺾임을 경계로)"""
     t = 5 if motive else 3
     n = len(units)
@@ -1238,6 +1309,8 @@ def _sig_split(units, motive, pk):
         if not _span_ok(units, sizes, '12345' if motive else 'ABC'):
             continue
         g = _merge(units, sizes)
+        if minbars and any(x['e'] - x['s'] < minbars for x in g):
+            continue                                         # 등급 기간 하한(마이너 = 수주)
         if motive and not imp_ok(g) and not (pk in '15AC' and DIAG_PEN is not None and diag_ok(g)):
             continue                                         # 1·5·A·C 자리는 대각 삼각형(4파 겹침) 허용
         if not motive and abs(g[1]['pb'] - g[1]['pa']) > B_HARD * abs(g[0]['pb'] - g[0]['pa']):
@@ -1251,7 +1324,7 @@ def _sig_split(units, motive, pk):
     return best
 
 
-def _label_kids(g, kids):
+def _label_kids(g, kids, minbars=0, prefer_abc=False):
     """끝 구간 마이너 파동 g 안 단위 다리에 마이뉴트 라벨: 충격(1·3·5) = 1~5(넘치면 5묶음), 조정(B·2·4) = A·B·C(삼각형·복합 포함),
     A·C = 5개 충격 먼저, 안 되면 3개 조정(플랫 A·지그재그 변형). 진행 중이면 앞부분 묶음. 못 붙이면 숨김, 1개면 같은 파동(dup)."""
     k, n = g['k'], len(kids)
@@ -1259,17 +1332,24 @@ def _label_kids(g, kids):
         kids[0]['k'], kids[0]['dup'] = k, 1
         return kids
     tries = [True, False] if k in 'AC' else [True] if k in '135' else [False]
+    if n > 41:
+        kids = _coarsen(kids, 41)                            # 너무 잘면 큰 꺾임만(계산 한도)
+        n = len(kids)
     if not g['live'] and k in 'AC' and n > 5:
-        a, b = _sig_split([dict(c, k='') for c in kids], True, k), _sig_split([dict(c, k='') for c in kids], False, k)
+        a, b = _sig_split([dict(c, k='') for c in kids], True, k, minbars), _sig_split([dict(c, k='') for c in kids], False, k, minbars)
         sig = lambda r: sum(abs(x['pb'] - x['pa']) for x in r) if r else -1
+        if prefer_abc and k == 'A' and b:
+            return b                                         # 상승장 조정의 A = 하위 A·B·C 우선(사용자: 하락 1~5 대신 A·B·C)
         if a or b:
             return a if sig(a) >= sig(b) else b              # A·C: 하위 5개·3개 중 더 큰 꺾임을 경계로 쓰는 쪽
     for mot in tries:
         cp = [dict(c, k='') for c in kids]
         if g['live']:
-            res = _best_partial(cp, mot, k)
+            res = _best_partial(cp, mot, k, minbars)
             if res is not None and res[-1]['e'] != kids[-1]['e']:
                 res[-1]['e'] = kids[-1]['e']
+        elif minbars and n <= 5 and any(c['e'] - c['s'] < minbars for c in cp):
+            res = _sig_split(_coarsen(cp, 3), mot, k, minbars) if n > 3 and not mot else None
         elif mot and n == 5 and imp_ok(cp):
             res = cp
             for c, kk in zip(res, '12345'):
@@ -1283,7 +1363,7 @@ def _label_kids(g, kids):
             for c, kk in zip(res, 'ABCDE'):
                 c['k'] = kk
         else:
-            res = _sig_split(cp, mot, k)
+            res = _sig_split(cp, mot, k, minbars)
         if res:
             return res
     if not g['live'] and n > 5:                              # 잔 꺾임 때문에 안 나뉘면 작은 꺾임을 합쳐 가며 다시(하위 = 더 큰 꺾임만)
@@ -1291,7 +1371,7 @@ def _label_kids(g, kids):
             for mx in (15, 11, 9, 7, 5):
                 us = _coarsen([dict(c, k='') for c in kids], mx)
                 if len(us) < n and len(us) % 2 and len(us) >= (5 if mot else 3):
-                    res = _sig_split(us, mot, k)
+                    res = _sig_split(us, mot, k, minbars)
                     if res:
                         return res
     for c in kids:
@@ -1301,6 +1381,8 @@ def _label_kids(g, kids):
 
 def _block_keys(X, blocks, prev, prim):
     """끝 구간 묶음(조정·충격)의 인터미디에이트 라벨: 첫 조정 = 앞 충격 다음 순서(프라이머리 첫 마디면 조정일 때만 A), 이후 차례로. 못 정하면 None(숨김)"""
+    if blocks and blocks[0][1].startswith('lab'):
+        return [b[1][3:] for b in blocks]
     P1 = next((p for p in prim if p['s'] == X.get('we', X['e'])), None) if prim else None
     dn = [g for g in blocks[0][0] if not g['up']]
     mot1 = P1 is not None and (P1['k'] in '135C' or (P1['k'] == 'A' and P1['m'] == 5))
