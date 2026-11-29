@@ -89,6 +89,9 @@ TRI_EXT = True                 # 역대칭·오름새·내림새 삼각형도 �
 TRI_FLAT = 0.1                 # 오름새·내림새 삼각형: 평평한 변 허용 폭(a파 크기 대비)
 DIAG_PEN = 3.0                 # 대각 삼각형(4파의 1파 영역 침범 예외) 감점, None = 허용 안 함
 WK_RG = False                  # 주봉 등급에도 다시 묶기·얕은 조정 지침 적용
+SUBDIV = True                  # 안 쪼개진 마이너 파동을 지그재그 다리로 마이뉴트 나눔
+PROP_W, PROP_K = 1.0, 1.1      # 등급 비례: 1·3·5파 안 되돌림이 2·4파의 1.1배를 넘으면 감점(일봉)
+PART_TM, PART_TW = .2, .5     # 진행 중 충격 묶음: 끝난 2·4파 기간이 앞 파동의 20% 미만이면 감점(시간 조정 부족)
 SHALLOW_W = 1.0               # 얕고 짧은 2·4파 감점(조정 미완)
 REGROUP = True                 # 상위 파동 안 하위 수를 원칙(충격 5·조정 3)대로 다시 묶기
 EXT_FIT = False                # 연장 묶음 안 하위 수 구조(5-3-5-3-5 등)까지 맞아야 연장 표기
@@ -219,6 +222,14 @@ def count_level(P, rmq, restart=False, cut=(), bar=False, vol=None, sh=True, pc=
                 r = wc / wa                                  # C ≈ A (61.8~161.8%)
                 s += FIB_W if .618 <= r <= 1.618 else 0
         t = lambda x: P[b[x]][0]
+        if PROP_W and sh and not final and pos in (1, 3, 4) and all(b[x] is not None for x in range(pos + 2)):
+            # 등급 비례(오른쪽 모양): 추세 파동(1·3·5) 안의 되돌림이 같은 등급 조정(2·4)보다 크면 등급이 뒤바뀐 것
+            # 예) 2일짜리 작은 반등을 2파로, 1파·3파 안의 큰 반등을 하위로 셈 → 감점
+            inner = lambda x: max((abs(v[j + 1] - v[j]) for j in range(b[x], b[x + 1]) if d * (v[j + 1] - v[j]) < 0), default=0.0)
+            cw = lambda x: abs(g(x + 1) - g(x))
+            for tw, cx in ((0, 1),) if pos == 1 else ((2, 1), (2, 3)) if pos == 3 else ((4, 3),):
+                if inner(tw) > PROP_K * cw(cx):
+                    s -= PROP_W
         if SHALLOW_W and sh and not final and pos in (1, 3) and all(b[x] is not None for x in range(pos - 1, pos + 2)):
             # 얕고 짧은 2·4파 = 조정 미완(진짜 2·4파는 더 뒤) → 3·5파 시작을 늦춰 봄: 가격 23.6% 미만이면서 기간도 앞 파동의 20% 미만
             dp = abs(g(pos + 1) - g(pos)) / (abs(g(pos) - g(pos - 1)) or 1e-9)
@@ -389,6 +400,11 @@ def diag_ok(kids):
     q = [kids[0].get('ca', kids[0]['pa'])] + [c.get('cb', c['pb']) for c in kids]
     w = [abs(q[i + 1] - q[i]) for i in range(5)]
     return d * (p[2] - p[0]) > 0 and d * (p[3] - p[1]) > 0 and d * (p[4] - p[2]) > 0 and not (w[2] < w[0] and w[2] < w[4])
+
+
+def _done(us):
+    """진행 중 충격 규칙 검사 대상: 마지막(진행 중) 다리가 3·5파면 빼고(아직 1파·3파 끝을 못 넘었을 수 있음), 2·4파면 넣음(이미 넘었으면 위반)"""
+    return us if len(us) in (2, 4) else us[:-1]
 
 
 def live5_ok(us):
@@ -643,7 +659,7 @@ def valid(P, kids):
         return ks in ('1', 'A') if P['live'] else ks == P['k']
     if P['live']:
         if motive:
-            return '12345'.startswith(ks) and part_ok(us[:4], P['k']) and live5_ok(us)
+            return '12345'.startswith(ks) and part_ok(_done(us)[:4], P['k']) and live5_ok(us)
         return any(p.startswith(ks) for p in ('ABC', 'ABCDE', 'ABCXABC'))
     if motive:
         return ks == '12345' and (imp_ok(us) or (P['k'] in '15AC' and all(u['m'] in (1, 3) for u in us) and diag_ok(us)))
@@ -662,7 +678,7 @@ def _best_partial(units, motive, pk):
             p = [g[0]['pa']] + [x['pb'] for x in g]
             w = [abs(p[i + 1] - p[i]) for i in range(tt)]
             if motive:
-                if tt > 1 and not (part_ok(g[:4], pk) and live5_ok(g)):
+                if tt > 1 and not (part_ok(_done(g)[:4], pk) and live5_ok(g)):
                     continue
                 keys = '12345'[:tt]
             else:
@@ -670,6 +686,10 @@ def _best_partial(units, motive, pk):
                     continue
                 keys = 'ABC'[:tt]
             sc = tt + 2.0 * fits(keys, g, pk) - .1 * max(sizes)
+            if motive:                                       # 끝난 2·4파가 앞 파동 기간의 20% 미만 = 시간상 조정 부족(예: 6주 하락 뒤 1주 반등을 2파로 보지 않음)
+                for c in (1, 3):
+                    if c < tt - 1 and (g[c]['e'] - g[c]['s']) < PART_TM * (g[c - 1]['e'] - g[c - 1]['s']):
+                        sc -= PART_TW
             if bs is None or sc > bs:
                 best, bs = (g, keys), sc
     if best:
@@ -677,6 +697,28 @@ def _best_partial(units, motive, pk):
             x['k'] = k
         return best[0]
     return None
+
+
+def subdivide(parent, child, units):
+    """상위 파동이 하위 등급에서 안 쪼개졌을 때(하위 1개 = 같은 파동) 지그재그 다리로 다시 나눔:
+    충격 = 5개(3대 규칙·구간 극점), 조정 = 3개, 진행 중 = 앞부분 규칙 묶음. 원칙대로 못 나누면 그대로(같은 파동)."""
+    for P in parent:
+        kids = [c for c in child if c['s'] >= P['s'] and c['e'] <= P['e']]
+        if len(kids) != 1 or kids[0]['s'] != P['s']:
+            continue
+        us = [dict(u) for u in units if u['s'] >= P['s'] and u['e'] <= P['e']]
+        if P['live'] and us and units[-1]['e'] > P['e']:
+            us += [dict(u) for u in units if u['s'] >= us[-1]['e'] and u['e'] > P['e']][:1]
+        if len(us) < 3 or us[0]['s'] != P['s'] or (not P['live'] and us[-1]['e'] != P['e']):
+            continue
+        motive = P['k'] in '135C' or (P['k'] == 'A' and P['m'] == 5)
+        new = _best_partial(us, motive, P['k']) if P['live'] else _best_split(us, motive, P['k'])
+        if not new or len(new) < 2 or not valid(P, new):
+            continue
+        if P['live']:
+            new[-1]['e'] = kids[0]['e']                      # 진행 중 끝 = 하위 등급 진행 중 끝과 맞춤
+        i = child.index(kids[0])
+        child[i:i + 1] = new
 
 
 def tail(P, kids):
@@ -877,6 +919,11 @@ def analyze(daily, long_daily=None):
             relabel(out[lo], out.get(DAILY_DEG[0], []))      # → 마이뉴트
             if ENFORCE and DAILY_DEG[0] in out:
                 enforce(out[lo], out[DAILY_DEG[0]])
+        if SUBDIV and wint and lo in out and DAILY_DEG[0] in out:
+            zz = zigzag(H, L, th)
+            units = [{'s': a[0], 'e': b_[0], 'k': '', 'up': a[1] == 'L', 'pa': math.log(a[2]), 'pb': math.log(b_[2]), 'ca': math.log(C[a[0]]), 'cb': math.log(C[b_[0]]),
+                      'm': 1, 'live': j == len(zz) - 2} for j, (a, b_) in enumerate(zip(zz, zz[1:]))]
+            subdivide(out[lo], out[DAILY_DEG[0]], units)     # 마이뉴트가 마이너와 같으면(안 쪼개짐) 지그재그 다리로 다시 나눔
         for deg, legs in out.items():
             res.append((deg, [(daily[x['e']]['time'], sym(deg, x['k']), int(x['live']), daily[x['s']]['time'], int(x['up'])) + _extra(deg, x) for x in legs]))
     res.sort(key=lambda x: ORDER.index(x[0]))
