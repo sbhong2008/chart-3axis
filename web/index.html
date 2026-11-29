@@ -217,19 +217,21 @@ const sigHtml=it=>{if(!it.sig)return'';const k=it.sig[1],v=verdictOf(it.id,k),be
   return`<span class="${v==='유효'?(bear?'dn':'up'):'muted'}">${k}</span>${v?` <small class="${VCLS[v]}">${v}</small>`:''}`};
 const DEGC0={'사이클':'#ff8a65','프라이머리':'#f48fb1','인터미디에이트':'#ce93d8','마이너':'#ffd54f','마이뉴트':'#90caf9'};
 const wvTxt=it=>(it.wv||[]).map(([d,l,st])=>`<span style="color:${DEGC0[d]}" title="${d} — ${st}부터">${l}</span>`).join(' ');
-// 엘리엇 표시: 기본 = 일봉 확인용 2등급(마이너·마이뉴트), 버튼으로 큰 3등급(인터미디에이트·프라이머리·사이클)·선 연결 토글 — localStorage 저장
-const DEG_DAY=['마이너','마이뉴트'],DEG_BIG=['사이클','프라이머리','인터미디에이트'];
+// 엘리엇 표시: 등급마다 버튼(라벨·선 함께 켜고 끔), 기본 = 일봉 확인용 마이너·마이뉴트만 — localStorage 'ewDeg'(켠 등급 목록) 저장
+const DEG_DAY=['마이너','마이뉴트'],DEG_BIG=['사이클','프라이머리','인터미디에이트'],DEG_ALL=[...DEG_BIG,...DEG_DAY];
 const ewOpt=k=>localStorage.getItem(k)==='1';
-const degOn=()=>new Set([...DEG_DAY,...(ewOpt('ewBig')?DEG_BIG:[])]);
+const degOn=()=>{const v=localStorage.getItem('ewDeg');return new Set(v==null?DEG_DAY:v.split(',').filter(d=>DEG_ALL.includes(d)))};
 function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   const sw=(d,x)=>`<b style="color:${DEGC0[d]}">●${d}</b> <small class="muted">${x}</small>`;
-  el.innerHTML=`${sw('마이너','1~5·A~C')} ${sw('마이뉴트','i~v·a~c')}
-    <button class="tab ${ewOpt('ewBig')?'on':''}" id="ewBig" title="인터미디에이트 (1)·프라이머리 ①·사이클 I">큰 파동 3등급 ${ewOpt('ewBig')?'숨기기':'보기'}</button>
-    <button class="tab ${ewOpt('ewLine')?'on':''}" id="ewLine" title="파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLine')?'끄기':'연결'}</button>
+  const on=degOn(),DX={'사이클':'I·A','프라이머리':'①·Ⓐ','인터미디에이트':'(1)·(A)','마이너':'1~5·A~C','마이뉴트':'i~v·a~c'};
+  el.innerHTML=`${DEG_ALL.map(d=>`<button class="tab ${on.has(d)?'on':''}" data-deg="${d}" title="${d} 파동 라벨·선 ${on.has(d)?'숨기기':'보기'}" style="border-color:${DEGC0[d]};${on.has(d)?'':'opacity:.55'}"><b style="color:${DEGC0[d]}">●</b>${d} <small>${DX[d]}</small></button>`).join(' ')}
+    <button class="tab ${ewOpt('ewLineOff')?'':'on'}" id="ewLine" title="켠 등급의 파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLineOff')?'연결':'끄기'}</button>
     <button class="tab ${patOn()?'on':''}" id="patBtn" title="오닐 바닥 패턴·피벗·매수 구간·손절선·50·200일선">패턴 ${patOn()?'숨기기':'보기'}</button>
-    ${ewOpt('ewBig')?' '+sw('인터미디에이트','(1)·(A)')+' '+sw('프라이머리','①·Ⓐ')+' '+sw('사이클','I·A'):''}`;
+`;
   const t=k=>()=>{localStorage.setItem(k,ewOpt(k)?'0':'1');drawDegSel();window.__applyWaves&&window.__applyWaves()};
-  document.getElementById('ewBig').onclick=t('ewBig');document.getElementById('ewLine').onclick=t('ewLine');
+  el.querySelectorAll('[data-deg]').forEach(b=>b.onclick=()=>{const o=degOn(),d=b.dataset.deg;o.has(d)?o.delete(d):o.add(d);
+    localStorage.setItem('ewDeg',DEG_ALL.filter(x=>o.has(x)).join(','));drawDegSel();window.__applyWaves&&window.__applyWaves()});
+  document.getElementById('ewLine').onclick=t('ewLineOff');
   document.getElementById('patBtn').onclick=()=>{localStorage.setItem('patOff',patOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};}
 const patOn=()=>localStorage.getItem('patOff')!=='1';
 const pathOf=it=>`${DATA}p/${it.f}.json`;
@@ -661,13 +663,10 @@ function ctxLab(deg,lab,st){const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])
 function waveGroups(){const on=degOn(),g=new Map();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
-    const par=DEGO[DEGO.indexOf(deg)-1];   // 한 단계 위 등급
-    const pl=new Map(((ew.lv.find(x=>x[0]===par)||[])[1]||[]).map(x=>[x[0]+'|'+x[4],x[5]===2?null:x[1]]));   // 위 등급 파동(끝|방향 → 표기, 시작은 차트 창에서 잘릴 수 있어 끝으로 맞춤, 숨긴 위 라벨 = null)
     for(const [e,lab,live,st,up,dup] of legs){
-      // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략, dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 위 등급이 켜져 있으면 생략
-      if(dup===2||dup&&on.has(par)){prev=null;continue}
-      // 위 등급이 꺼져 있으면 위 등급 표기·색으로(마이너 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임)
-      if(dup&&!live&&pl.has(e+'|'+up)){const pt=pl.get(e+'|'+up),t=e>=firstT?snapT(e):null;prev=null;if(t&&pt)add(t,up?'aboveBar':'belowBar',par,pt);continue}   // 위 라벨이 숨김이면 같은 파동인 하위도 생략
+      // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
+      // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 생략(하위 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임, 보려면 위 등급 버튼)
+      if(dup){prev=null;continue}
       if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
       const t=e>=firstT?snapT(e):null;prev=null;
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
@@ -728,7 +727,7 @@ function patLines(){patSer.forEach(x=>chA.removeSeries(x));patSer=[];if(!patOn()
     s_.setData([{time:st,value:v},{time:t1,value:v}]);patSer.push(s_)};
   hl(P.pv,'#26c6da',2,'피벗');hl(P.pv*1.05,'rgba(38,198,218,.45)',1,'매수+5%');if(P.st!=='형성 중')hl(P.stop,'rgba(239,83,80,.7)',1,'손절')}   // 손절선은 돌파 뒤에만
 let ewLines=[];
-function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];if(!ewOpt('ewLine'))return;const on=degOn();
+function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];if(ewOpt('ewLineOff'))return;const on=degOn();
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;const pts=new Map();
     const put=(t,up)=>{if(!t||t<firstT)return;const tt=snapT(t);if(!tt)return;const b=bars[dayIdx.get(tt)];pts.set(tt,up?b.high:b.low)};
     legs.forEach(([e,lab,live,st,up],k)=>{if(k===0)put(st,!up);put(e,!!up)});   // 시작점(첫 파동) + 각 파동 끝점(진행 중이면 지금까지의 극점)
