@@ -744,11 +744,16 @@ const applyWaves=()=>{const ms=markers.map(m=>({...m,text:''})).sort((a,b)=>a.ti
   patLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
 waveOverlay(chA,csA,'chartA');
 window.__applyWaves=applyWaves;
-// 파동 시점 되감기(지수만): 빌드가 최근 1년을 5거래일 간격으로 '그날까지 자료만'으로 다시 센 파동(J.ewh) — 슬라이더로 넘겨 봄
-const EW0=ew,EWH=J?.ewh||[];let ewhI=EWH.length;window.__ewCut=null;
+// 파동 시점 되감기: 그날까지 자료만으로 센 파동 기록(data/eh/<f>.json, 지수·섹터지수·대장주 = 1년치 다시 세기, 그 밖 = 매일 쌓임) — 슬라이더로 넘겨 봄
+const EW0=ew,EWH=[];let ewhI=0;window.__ewCut=null;
+const ewhLoad=j=>{const T=j.r||[],last=bars[bars.length-1].time;
+  for(const [ds,D] of j.h){const lv=D.map(([g,R])=>{const rows=[];for(let k=0;k<R.length;k+=2)for(let t=0;t<R[k+1];t++)rows.push(T[R[k]+t]);return[g,rows]});   // 행 표 + 연속 구간
+    for(const d of ds)if(d<last)EWH.push({d,lv:lv.map(([g,rows])=>[g,rows.map(r=>r[0]===0?[d,...r.slice(1)]:r)])})}   // 진행 중 행 끝 0 = 그날
+  EWH.sort((a,b)=>a.d<b.d?-1:1);ewhI=EWH.length;window.__ewhFill()};
+if(CUR?.f)fetch(`${DATA}eh/${CUR.f}.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>j?.h&&ewhLoad(j)).catch(()=>{});
 window.__ewhFill=()=>{const slot=document.getElementById('ewhSlot');if(!slot||!EWH.length)return;
   const lab=()=>ewhI>=EWH.length?'오늘':EWH[ewhI].d;
-  slot.innerHTML=`<span class="tab" style="display:inline-flex;align-items:center;gap:6px" title="그날까지의 자료만으로 다시 센 파동(지수, 최근 1년 5거래일 간격). 맨 오른쪽 = 오늘">파동 시점 <input id="ewhR" type="range" min="0" max="${EWH.length}" value="${ewhI}" style="width:160px"> <b id="ewhD">${lab()}</b></span>`;
+  slot.innerHTML=`<span class="tab" style="display:inline-flex;align-items:center;gap:6px" title="그날까지의 자료만으로 센 파동(지수·섹터지수·대장주 = 최근 1년 5거래일 간격 다시 세기 + 매일 기록, 그 밖 종목 = 매일 기록이 쌓인 날부터). 규칙이 바뀌면 기록은 새로 쌓임. 맨 오른쪽 = 오늘">파동 시점 <input id="ewhR" type="range" min="0" max="${EWH.length}" value="${ewhI}" style="width:160px"> <b id="ewhD">${lab()}</b></span>`;
   document.getElementById('ewhR').oninput=e=>{ewhI=+e.target.value;
     ew=ewhI>=EWH.length?EW0:{lv:EWH[ewhI].lv,cur:[]};window.__ewCut=ewhI>=EWH.length?null:EWH[ewhI].d;
     document.getElementById('ewhD').textContent=lab();applyWaves()}};

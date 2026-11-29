@@ -332,34 +332,150 @@ def save_hist(out, h):
 
 # ---------- 시세 ----------
 EW = {}      # id → 엘리엇 다층 파동(elliott.analyze)
-EWL = {}     # 지수 id → (장기 일봉, 화면 시작일): 파동 시점 되감기(ewh)용
-EWH = {}     # 지수 id → [{'d': 날짜, 'lv': 그날까지 자료로 센 등급별 파동}] — 화면 '파동 시점' 슬라이더
-EWH_SPAN, EWH_STEP = 250, 5   # 최근 250거래일을 5거래일 간격으로(지수만, 빌드 시간)
+EWL = {}     # id → (장기 일봉 또는 None, 화면 시작일): 파동 시점 1년치 다시 세기(지수·섹터지수·대장주)
+EWH = {}     # id → [(날짜, 그날까지 자료로 센 등급별 파동)] — 화면 '파동 시점' 슬라이더
+EWH_SPAN, EWH_STEP = 250, 5   # 다시 세기: 최근 250거래일을 5거래일 간격으로
+EWH_KEEP = 250                # 매일 쌓는 기록(전 종목) 보관 거래일
+EWH_LEAD = 1                  # 섹터별 대장주 수(국내 시가총액·미국 20일 거래대금 상위) — 1년치 다시 세기 대상
+ITEM = {}                     # id → 종목 항목(대장주 고르기용)
+LEAD = defaultdict(list)      # (시장, 섹터) → [(점수, id)] 상위 EWH_LEAD
+import hashlib, threading
+_LK = threading.Lock()
+# 파동 규칙 버전 = elliott.py 내용 + 기록 방식. 바뀌면 쌓인 기록은 옛 규칙이라 버림(항상 최신 규칙으로만 보여 줌)
+EW_VER = hashlib.sha1((open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'elliott.py'), 'rb').read()
+                       + f'{EWH_SPAN}/{EWH_STEP}/730'.encode())).hexdigest()[:12]
+
+
+def ew_trim(lv, start):
+    """기록용: 화면 시작일 이후 끝났거나 진행 중인 행만(진행 중 행 끝 = 그날 → 0, 같은 해석이 이어진 날을 묶기 위해)"""
+    return [[g, [[0, *r[1:]] if r[2] else r for r in rows if r[0] >= start or r[2]]] for g, rows in lv]
 
 
 def ewh_one(args):
-    """지수 하나의 파동 시점 기록: 최근 EWH_SPAN 거래일을 EWH_STEP 간격으로 그날까지 자료만으로 다시 셈(마지막 = 오늘 제외)"""
-    k, b, start = args
+    """파동 시점 다시 세기: 최근 EWH_SPAN 거래일을 EWH_STEP 간격으로 그날까지 자료만으로 다시 셈(오늘 제외).
+    본 계산과 똑같이 부름 — 장기 일봉 있으면 analyze(그날 기준 2년, 그날까지 장기), 없으면(섹터지수) analyze(그날까지 화면 자료)"""
+    k, b, d, start = args
     out = []
-    n = len(b)
+    src = b or d
+    n = len(src)
     for cut in range(max(1, n - EWH_SPAN), n - 1, EWH_STEP):
-        bb = b[:cut + 1]
-        d0 = (dt.date.fromisoformat(bb[-1]['time']) - dt.timedelta(days=730)).isoformat()
-        d = [x for x in bb if x['time'] >= d0]
+        bb = src[:cut + 1]
         try:
-            ew = elliott.analyze(d, bb)
+            if b:
+                d0 = (dt.date.fromisoformat(bb[-1]['time']) - dt.timedelta(days=730)).isoformat()
+                ew = elliott.analyze([x for x in bb if x['time'] >= d0], bb)
+            else:
+                ew = elliott.analyze(bb)
         except Exception:
             continue
-        out.append({'d': bb[-1]['time'], 'lv': [[g, [r for r in rows if r[0] >= start or r[2]]] for g, rows in ew['lv']]})
+        out.append((bb[-1]['time'], ew_trim(ew['lv'], start)))
     return k, out
+
+
+def eh_path(it):
+    mk, code = it['id'].split(':')
+    return mk + '/' + re.sub(r'[^A-Za-z0-9.\-]', '_', code)
+
+
+def load_eh(ids_paths):
+    """배포된 직전 파동 기록(data/eh/<f>.json)을 받아 옴 — 규칙 버전이 다르면 버림"""
+    def one(x):
+        k, f = x
+        for t in range(4):
+            try:
+                req = urllib.request.Request(SITE_URL + f'data/eh/{f}.json', headers={'User-Agent': 'Mozilla/5.0'})
+                j = json.load(urllib.request.urlopen(req, timeout=20))
+                return k, eh_decode(j) if j.get('v') == EW_VER else None
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return k, []                             # 아직 기록 없음(새 종목·첫 배포)
+            except Exception:
+                pass
+            time.sleep(0.5 + t)
+        return k, False                                      # 받기 실패(기록이 끊김 — 로그로 확인)
+    res, old, bad = {}, 0, 0
+    with ThreadPoolExecutor(16) as ex:
+        for k, h in ex.map(one, ids_paths):
+            if h is None:
+                old += 1; h = []
+            elif h is False:
+                bad += 1; h = []
+            res[k] = h
+    log(f'파동 기록 불러옴 {sum(1 for v in res.values() if v)}/{len(res)} · 옛 규칙이라 버림 {old} · 받기 실패 {bad}')
+    return res
+
+
+def eh_encode(groups):
+    """[[날짜들, lv]] → 행 표 하나(같은 행은 한 번만) + 묶음마다 등급별 행 번호를 연속 구간 [시작, 개수, …]으로:
+    {'r': [행들], 'h': [[날짜들, [[등급, [시작, 개수, …]]]]]}"""
+    tab, ix, out = [], {}, []
+    for ds, lv in groups:
+        D = []
+        for g, rows in lv:
+            runs = []
+            for r in rows:
+                k = json.dumps(r, separators=(',', ':'), ensure_ascii=False)
+                if k not in ix:
+                    ix[k] = len(tab); tab.append(r)
+                n = ix[k]
+                if runs and runs[-2] + runs[-1] == n:
+                    runs[-1] += 1
+                else:
+                    runs += [n, 1]
+            D.append([g, runs])
+        out.append([ds, D])
+    return {'r': tab, 'h': out}
+
+
+def eh_decode(j):
+    tab = j.get('r') or []
+    return [[ds, [[g, [tab[a + t] for a, c in zip(runs[::2], runs[1::2]) for t in range(c)]] for g, runs in D]]
+            for ds, D in j.get('h') or []]
+
+
+def eh_merge(prev, fresh):
+    """prev = [[날짜들, lv]] (직전 기록), fresh = [(날짜, lv)] (이번 빌드 계산, 우선) → 날짜순 묶음, 최근 EWH_KEEP 일"""
+    by = {}
+    for ds, lv in prev:
+        for d in ds:
+            by[d] = lv
+    for d, lv in fresh:
+        by[d] = lv
+    out = []
+    for d in sorted(by)[-EWH_KEEP:]:
+        if out and out[-1][1] == by[d]:
+            out[-1][0].append(d)
+        else:
+            out.append([[d], by[d]])
+    return out
+
+
+def lead_note(k, b):
+    """대장주 후보면 장기 일봉을 남김(섹터별 상위 EWH_LEAD, 국내 = 시가총액, 미국 = 20일 평균 거래대금)"""
+    it = ITEM.get(k)
+    if not it or it.get('m') == 'ETF' or k[:2] not in ('KR', 'US'):
+        return False
+    sc = it.get('mc') or 0 if k[:2] == 'KR' else sum(x['close'] * x['volume'] for x in b[-20:]) / 20
+    key = (k[:2], it.get('s'))
+    with _LK:
+        L = LEAD[key]
+        if len(L) >= EWH_LEAD and sc <= L[-1][0]:
+            return False
+        L.append((sc, k)); L.sort(reverse=True)
+        for _, x in L[EWH_LEAD:]:
+            EWL.pop(x, None)
+        del L[EWH_LEAD:]
+        return True
+
+
 LSTART = None  # 장기(주봉 등급용) 시작일 — main 에서 설정
 
 
 def keep(k, b, start):
     """장기 일봉 b 로 엘리엇(일봉 2년 + 주봉 10년 등급)을 계산하고, 화면용 기간(start~)만 돌려줌."""
     d = [x for x in b if x['time'] >= start]
-    if k.startswith('IX:'):
-        EWL[k] = (b, start)
+    if k.startswith('IX:') or lead_note(k, b):
+        EWL[k] = (b, None, start)
     try:
         EW[k] = elliott.analyze(d, b)
     except Exception as e:
@@ -623,6 +739,7 @@ def main():
         if a.limit:
             uni = uni[:a.limit] + [x for x in uni if x['m'] == 'ETF' or (x.get('nq') and x['n'][:1] in 'AB')][:a.limit]
         log(mk, '종목', len(uni))
+        ITEM.update({it['id']: it for it in uni})
         if mk == 'KR':
             bars.update(fetch_fdr([(it['id'], it['id'][3:]) for it in uni], start, 'KR'))
         else:
@@ -667,18 +784,23 @@ def main():
         sid = f'SEC:{mk}{n}'
         bars[sid] = sector_index([bars[i] for i in ids])
         EW[sid] = elliott.analyze(bars[sid])
+        EWL[sid] = (None, bars[sid], start)
         items.append({'id': sid, 'n': f'[섹터지수] {sname}', 'm': f'{mk} 섹터', 's': sname, 'k': len(ids)})
 
-    # 3-1) 지수 파동 시점 기록(여러 프로세스)
+    # 3-1) 파동 시점 1년치 다시 세기(지수·섹터지수·섹터별 대장주, 여러 프로세스) — 나머지 종목은 매일 기록을 쌓음
+    lead = {x for L in LEAD.values() for _, x in L}
+    for k in [k for k in EWL if k[:2] in ('KR', 'US') and k not in lead]:
+        EWL.pop(k)
     t0 = time.time()
     try:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max(2, (os.cpu_count() or 2))) as ex:
-            for k, h in ex.map(ewh_one, [(k, b, st) for k, (b, st) in EWL.items()]):
+            for k, h in ex.map(ewh_one, [(k, b, d, st) for k, (b, d, st) in EWL.items()]):
                 EWH[k] = h
     except Exception as e:
         log('파동 시점 기록 실패', e)
-    log(f'파동 시점 기록 {len(EWH)}개 지수 {time.time() - t0:.0f}초')
+    log(f'파동 시점 다시 세기 {len(EWH)}개(지수·섹터지수·대장주 {len(lead)}) {time.time() - t0:.0f}초')
+    EHP = load_eh([(it['id'], eh_path(it)) for it in items if it['id'] in EW])
 
     # 4) 요약·검증·쓰기
     kept, samples, quality = [], {'KR': [], 'US': []}, defaultdict(list)
@@ -698,7 +820,16 @@ def main():
             continue
         fn = re.sub(r'[^A-Za-z0-9.\-]', '_', code)
         it['f'] = f'{mk}/{fn}'
-        extra = {'ewh': EWH.get(it['id'])}
+        extra = {}
+        if it['id'] in EW:                                   # 파동 시점 기록 = 직전 기록 + 이번 다시 세기 + 오늘
+            today = b[-1]['time']
+            eh = eh_merge(EHP.get(it['id']) or [], (EWH.get(it['id']) or []) + [(today, ew_trim(EW[it['id']]['lv'], start))])
+            ep = os.path.join(out, 'data', 'eh', eh_path(it)) + '.json'
+            os.makedirs(os.path.dirname(ep), exist_ok=True)
+            with open(ep, 'w') as f_:
+                json.dump({'v': EW_VER, **eh_encode(eh)}, f_, separators=(',', ':'), ensure_ascii=False)
+            if len(eh) > 1 or len(eh[0][0]) > 1:
+                it['eh'] = 1                                 # 목록 표시: 파동 시점 기록 있음(화면이 차트를 열 때 data/eh/<f>.json 을 받음)
         omk = mk if mk in ('KR', 'US') else {'한국': 'KR', '미국': 'US'}.get(it.get('g')) if mk == 'IX' else None
         if omk:                                              # 오닐: 종목·ETF = 신호·패턴·RS, 한·미 지수 = 패턴
             if mk != 'IX':
