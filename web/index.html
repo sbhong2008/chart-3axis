@@ -227,12 +227,14 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   el.innerHTML=`${DEG_ALL.map(d=>`<button class="tab ${on.has(d)?'on':''}" data-deg="${d}" title="${d} 파동 라벨·선 ${on.has(d)?'숨기기':'보기'}" style="border-color:${DEGC0[d]};${on.has(d)?'':'opacity:.55'}"><b style="color:${DEGC0[d]}">●</b>${d} <small>${DX[d]}</small></button>`).join(' ')}
     <button class="tab ${ewOpt('ewLineOff')?'':'on'}" id="ewLine" title="켠 등급의 파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLineOff')?'연결':'끄기'}</button>
     <button class="tab ${patOn()?'on':''}" id="patBtn" title="오닐 바닥 패턴·피벗·매수 구간·손절선·50·200일선">패턴 ${patOn()?'숨기기':'보기'}</button>
+    <span id="ewhSlot"></span>
 `;
   const t=k=>()=>{localStorage.setItem(k,ewOpt(k)?'0':'1');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   el.querySelectorAll('[data-deg]').forEach(b=>b.onclick=()=>{const o=degOn(),d=b.dataset.deg;o.has(d)?o.delete(d):o.add(d);
     localStorage.setItem('ewDeg',DEG_ALL.filter(x=>o.has(x)).join(','));drawDegSel();window.__applyWaves&&window.__applyWaves()});
   document.getElementById('ewLine').onclick=t('ewLineOff');
-  document.getElementById('patBtn').onclick=()=>{localStorage.setItem('patOff',patOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};}
+  document.getElementById('patBtn').onclick=()=>{localStorage.setItem('patOff',patOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};
+  window.__ewhFill&&window.__ewhFill();}
 const patOn=()=>localStorage.getItem('patOff')!=='1';
 const pathOf=it=>`${DATA}p/${it.f}.json`;
 const RG_COL={'응축':'#c99a00','횡보':'#555c68','추세시작↑':'#2e9d63','강한추세↑':'#00c46a','추세시작↓':'#b85454','강한추세↓':'#e53935'};
@@ -695,6 +697,9 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
+    if(window.__ewCut&&ser===csA){const t=snapT(window.__ewCut),x=t?ch.timeScale().timeToCoordinate(t):null;
+      if(x!=null&&x>=0&&x<=W){const vl=document.createElement('div');vl.style.cssText=`position:absolute;left:${x}px;top:0;bottom:0;border-left:1px dashed rgba(38,198,218,.8)`;lay.appendChild(vl);
+        const tg=document.createElement('div');tg.style.cssText=`position:absolute;left:${Math.min(W-70,x+4)}px;top:4px;font:600 11px system-ui;color:#4dd0e1;background:rgba(15,17,21,.8);padding:0 4px;border-radius:3px`;tg.textContent=window.__ewCut+' 기준';lay.appendChild(tg)}}
     const PT=J?.pat;
     if(PT&&patOn()&&ser===csA){const i0=dayIdx.get(snapT(PT.s)),i1=dayIdx.get(snapT(PT.e))??bars.length-1;
       if(i0!=null){let hi=-1e300,lo=1e300;for(let i=i0;i<=i1;i++){hi=Math.max(hi,bars[i].high);lo=Math.min(lo,bars[i].low)}
@@ -739,6 +744,15 @@ const applyWaves=()=>{const ms=markers.map(m=>({...m,text:''})).sort((a,b)=>a.ti
   patLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
 waveOverlay(chA,csA,'chartA');
 window.__applyWaves=applyWaves;
+// 파동 시점 되감기(지수만): 빌드가 최근 1년을 5거래일 간격으로 '그날까지 자료만'으로 다시 센 파동(J.ewh) — 슬라이더로 넘겨 봄
+const EW0=ew,EWH=J?.ewh||[];let ewhI=EWH.length;window.__ewCut=null;
+window.__ewhFill=()=>{const slot=document.getElementById('ewhSlot');if(!slot||!EWH.length)return;
+  const lab=()=>ewhI>=EWH.length?'오늘':EWH[ewhI].d;
+  slot.innerHTML=`<span class="tab" style="display:inline-flex;align-items:center;gap:6px" title="그날까지의 자료만으로 다시 센 파동(지수, 최근 1년 5거래일 간격). 맨 오른쪽 = 오늘">파동 시점 <input id="ewhR" type="range" min="0" max="${EWH.length}" value="${ewhI}" style="width:160px"> <b id="ewhD">${lab()}</b></span>`;
+  document.getElementById('ewhR').oninput=e=>{ewhI=+e.target.value;
+    ew=ewhI>=EWH.length?EW0:{lv:EWH[ewhI].lv,cur:[]};window.__ewCut=ewhI>=EWH.length?null:EWH[ewhI].d;
+    document.getElementById('ewhD').textContent=lab();applyWaves()}};
+window.__ewhFill();
 // ---------- 현재 상황·대응 방향 요약 (매 빌드 데이터로 자동 갱신, 종목 예외 없이 규칙으로만) ----------
 function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'ABCDEX'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
   const t=sym.replace(/^c(?=[IVABCDEX])/,'').replace(/[()]/g,'').toUpperCase();return {I:'1',II:'2',III:'3',IV:'4',V:'5'}[t]||t}

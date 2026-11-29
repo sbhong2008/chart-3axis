@@ -332,12 +332,34 @@ def save_hist(out, h):
 
 # ---------- 시세 ----------
 EW = {}      # id → 엘리엇 다층 파동(elliott.analyze)
+EWL = {}     # 지수 id → (장기 일봉, 화면 시작일): 파동 시점 되감기(ewh)용
+EWH = {}     # 지수 id → [{'d': 날짜, 'lv': 그날까지 자료로 센 등급별 파동}] — 화면 '파동 시점' 슬라이더
+EWH_SPAN, EWH_STEP = 250, 5   # 최근 250거래일을 5거래일 간격으로(지수만, 빌드 시간)
+
+
+def ewh_one(args):
+    """지수 하나의 파동 시점 기록: 최근 EWH_SPAN 거래일을 EWH_STEP 간격으로 그날까지 자료만으로 다시 셈(마지막 = 오늘 제외)"""
+    k, b, start = args
+    out = []
+    n = len(b)
+    for cut in range(max(1, n - EWH_SPAN), n - 1, EWH_STEP):
+        bb = b[:cut + 1]
+        d0 = (dt.date.fromisoformat(bb[-1]['time']) - dt.timedelta(days=730)).isoformat()
+        d = [x for x in bb if x['time'] >= d0]
+        try:
+            ew = elliott.analyze(d, bb)
+        except Exception:
+            continue
+        out.append({'d': bb[-1]['time'], 'lv': [[g, [r for r in rows if r[0] >= start or r[2]]] for g, rows in ew['lv']]})
+    return k, out
 LSTART = None  # 장기(주봉 등급용) 시작일 — main 에서 설정
 
 
 def keep(k, b, start):
     """장기 일봉 b 로 엘리엇(일봉 2년 + 주봉 10년 등급)을 계산하고, 화면용 기간(start~)만 돌려줌."""
     d = [x for x in b if x['time'] >= start]
+    if k.startswith('IX:'):
+        EWL[k] = (b, start)
     try:
         EW[k] = elliott.analyze(d, b)
     except Exception as e:
@@ -647,6 +669,17 @@ def main():
         EW[sid] = elliott.analyze(bars[sid])
         items.append({'id': sid, 'n': f'[섹터지수] {sname}', 'm': f'{mk} 섹터', 's': sname, 'k': len(ids)})
 
+    # 3-1) 지수 파동 시점 기록(여러 프로세스)
+    t0 = time.time()
+    try:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max(2, (os.cpu_count() or 2))) as ex:
+            for k, h in ex.map(ewh_one, [(k, b, st) for k, (b, st) in EWL.items()]):
+                EWH[k] = h
+    except Exception as e:
+        log('파동 시점 기록 실패', e)
+    log(f'파동 시점 기록 {len(EWH)}개 지수 {time.time() - t0:.0f}초')
+
     # 4) 요약·검증·쓰기
     kept, samples, quality = [], {'KR': [], 'US': []}, defaultdict(list)
     last_day = {}
@@ -665,7 +698,7 @@ def main():
             continue
         fn = re.sub(r'[^A-Za-z0-9.\-]', '_', code)
         it['f'] = f'{mk}/{fn}'
-        extra = {}
+        extra = {'ewh': EWH.get(it['id'])}
         omk = mk if mk in ('KR', 'US') else {'한국': 'KR', '미국': 'US'}.get(it.get('g')) if mk == 'IX' else None
         if omk:                                              # 오닐: 종목·ETF = 신호·패턴·RS, 한·미 지수 = 패턴
             if mk != 'IX':
