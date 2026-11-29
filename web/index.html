@@ -658,7 +658,7 @@ const snapT=t=>{if(dayIdx.has(t))return t;const b=bars.find(x=>x.time>=t);return
 const DEGO=['사이클','프라이머리','인터미디에이트','마이너','마이뉴트'];
 function ctxLab(deg,lab,st){const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])=>[d,l]));
   for(let k=DEGO.indexOf(deg)-1;k>=0;k--){const L=lv[DEGO[k]];if(!L||!L.length)continue;const P=L[L.length-1];
-    if(P[2]&&P[3]===st&&P[1]!==lab)return `${P[1]}의 ${lab}`;if(P[2])break}
+    if(P[2]&&P[3]===st&&P[1]!==lab&&P[5]!==2)return `${P[1]}의 ${lab}`;if(P[2])break}
   return lab}
 function waveGroups(){const on=degOn(),g=new Map();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
