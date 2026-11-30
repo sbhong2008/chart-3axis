@@ -99,7 +99,7 @@ REGROUP = True                 # 상위 파동 안 하위 수를 원칙(충격 5
 EXT_FIT = False                # 연장 묶음 안 하위 수 구조(5-3-5-3-5 등)까지 맞아야 연장 표기
 ENF_MERGE = False              # 주봉 완료 파동 위반: True = 하위 다리를 합쳐 고침(전환점 손실), False = 틀린 하위 라벨 숨김
 ENFORCE = True                 # 불변 원칙 강제: 상위 경계에서 1(A)부터·3대 규칙 위반 라벨은 그 안에서 다시 묶음
-WK_EXT = True                  # 주봉 등급: 하위가 원칙보다 많으면(연장) 전환점은 그대로 두고 라벨만 '(3)의 1~5'처럼 연장 표기
+WK_EXT = True                  # 주봉 등급: 하위가 원칙보다 많으면(연장) 전환점은 그대로 두고 라벨만 '(3)-1~5'처럼 연장 표기
 CH_W, VOL_W, EXT_W = 0.5, 0.5, 0.5   # 궤도선·거래량·연장 뒤 되돌림 지침 가중치
 FIB_W = 0.5                    # 피보나치·교대 지침 가중치
 B_MAX, B_HARD, B_W = 1.38, 1.618, 20.0   # 조정 안 B파: A의 138.2%부터 감점, 161.8% 초과 불가
@@ -633,7 +633,7 @@ def regroup(parent, mid, low=None):
 
 def extlabel(parent, mid):
     """연장 표기(주봉): 상위 파동 안 하위 다리가 원칙(충격 5·조정 3)보다 많으면, 다리를 합치지 않고(실제 전환점 보존)
-    원칙대로 묶었을 때 여러 다리로 된 묶음(연장 파동)의 다리에 한 단계 아래 라벨을 붙임 — 예) ① 안 9개 = (1)·(2)·[(3)의 1~5]·(4)·(5).
+    원칙대로 묶었을 때 여러 다리로 된 묶음(연장 파동)의 다리에 한 단계 아래 라벨을 붙임 — 예) ① 안 9개 = (1)·(2)·[(3)-1~5]·(4)·(5).
     다리에 'xg'(속한 연장 파동 라벨) 추가, 'k' = 연장 안 라벨."""
     for P in parent:
         if P['live']:
@@ -1212,7 +1212,7 @@ def _tail_full(par, mid, low, units, bear=False):
             inter = ex
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_TFLOOR)
-        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C의 1~5')
+        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C-1~5')
             mm = []
             for c in minor:
                 if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
@@ -1669,7 +1669,7 @@ def analyze(daily, long_daily=None):
         for deg, legs in out.items():
             low = ORDER[ORDER.index(deg) + 1]
             hd_, ld_ = ('hcd', 'lcd') if CLOSE_SKEL else ('hd', 'ld')
-            rows = [(W[x['e']][hd_ if x['up'] else ld_], f"{sym(deg, x['xg'])}의 {sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
+            rows = [(W[x['e']][hd_ if x['up'] else ld_], f"{sym(deg, x['xg'])}-{sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
                      W[x['s']][ld_ if x['up'] else hd_], int(x['up'])) + _extra(deg, x) for x in legs]
             res.append((deg, rows))
             for e, _, live, st, _, *_ in rows:
@@ -1746,5 +1746,5 @@ def analyze(daily, long_daily=None):
     if not MINUTE_OUT:
         res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
-    cur = [[deg, (f"{legs[-1][6]}의 " if len(legs[-1]) > 6 else '') + legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
+    cur = [[deg, (f"{legs[-1][6]}-" if len(legs[-1]) > 6 else '') + legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
     return {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
