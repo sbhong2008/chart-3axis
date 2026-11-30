@@ -377,31 +377,26 @@ def eh_path(it):
     return mk + '/' + re.sub(r'[^A-Za-z0-9.\-]', '_', code)
 
 
-def load_eh(ids_paths):
-    """배포된 직전 파동 기록(data/eh/<f>.json)을 받아 옴 — 규칙 버전이 다르면 버림"""
-    def one(x):
-        k, f = x
-        for t in range(4):
-            try:
-                req = urllib.request.Request(SITE_URL + f'data/eh/{f}.json', headers={'User-Agent': 'Mozilla/5.0'})
-                j = json.load(urllib.request.urlopen(req, timeout=20))
-                return k, eh_decode(j) if j.get('v') == EW_VER else None
-            except urllib.error.HTTPError as e:
-                if e.code == 404:
-                    return k, []                             # 아직 기록 없음(새 종목·첫 배포)
-            except Exception:
-                pass
-            time.sleep(0.5 + t)
-        return k, False                                      # 받기 실패(기록이 끊김 — 로그로 확인)
-    res, old, bad = {}, 0, 0
-    with ThreadPoolExecutor(16) as ex:
-        for k, h in ex.map(one, ids_paths):
-            if h is None:
-                old += 1; h = []
-            elif h is False:
-                bad += 1; h = []
-            res[k] = h
-    log(f'파동 기록 불러옴 {sum(1 for v in res.values() if v)}/{len(res)} · 옛 규칙이라 버림 {old} · 받기 실패 {bad}')
+def load_eh(ids):
+    """배포된 직전 파동 기록 묶음(data/eh_all.json.gz, 전 종목 한 파일)을 받아 옴 — 규칙 버전이 다르면 버림"""
+    import gzip
+    j = {}
+    for t in range(4):
+        try:
+            req = urllib.request.Request(SITE_URL + 'data/eh_all.json.gz', headers={'User-Agent': 'Mozilla/5.0'})
+            j = json.loads(gzip.decompress(urllib.request.urlopen(req, timeout=120).read()))
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                log('파동 기록 묶음 없음 → 새로 쌓음'); break
+        except Exception as e:
+            log('파동 기록 받기 실패', t + 1, e)
+        time.sleep(3 + 5 * t)
+    if j and j.get('v') != EW_VER:
+        log('파동 규칙이 바뀌어 기록을 버림(새로 쌓음)', j.get('v'), '→', EW_VER); j = {}
+    D = j.get('d') or {}
+    res = {k: eh_decode(D[k]) for k in ids if k in D}
+    log(f'파동 기록 불러옴 {len(res)}/{len(ids)}')
     return res
 
 
@@ -800,7 +795,8 @@ def main():
     except Exception as e:
         log('파동 시점 기록 실패', e)
     log(f'파동 시점 다시 세기 {len(EWH)}개(지수·섹터지수·대장주 {len(lead)}) {time.time() - t0:.0f}초')
-    EHP = load_eh([(it['id'], eh_path(it)) for it in items if it['id'] in EW])
+    EHP = load_eh([it['id'] for it in items if it['id'] in EW])
+    EHALL = {}
 
     # 4) 요약·검증·쓰기
     kept, samples, quality = [], {'KR': [], 'US': []}, defaultdict(list)
@@ -826,8 +822,9 @@ def main():
             eh = eh_merge(EHP.get(it['id']) or [], (EWH.get(it['id']) or []) + [(today, ew_trim(EW[it['id']]['lv'], start))])
             ep = os.path.join(out, 'data', 'eh', eh_path(it)) + '.json'
             os.makedirs(os.path.dirname(ep), exist_ok=True)
+            EHALL[it['id']] = enc = eh_encode(eh)
             with open(ep, 'w') as f_:
-                json.dump({'v': EW_VER, **eh_encode(eh)}, f_, separators=(',', ':'), ensure_ascii=False)
+                json.dump({'v': EW_VER, **enc}, f_, separators=(',', ':'), ensure_ascii=False)
             if len(eh) > 1 or len(eh[0][0]) > 1:
                 it['eh'] = 1                                 # 목록 표시: 파동 시점 기록 있음(화면이 차트를 열 때 data/eh/<f>.json 을 받음)
         omk = mk if mk in ('KR', 'US') else {'한국': 'KR', '미국': 'US'}.get(it.get('g')) if mk == 'IX' else None
@@ -866,6 +863,9 @@ def main():
         for f in sm['fl']:
             quality[f].append(it['id'])
         kept.append(it)
+    import gzip                                               # 다음 빌드가 한 번에 받을 전 종목 파동 기록 묶음
+    with open(os.path.join(out, 'data', 'eh_all.json.gz'), 'wb') as f_:
+        f_.write(gzip.compress(json.dumps({'v': EW_VER, 'd': EHALL}, separators=(',', ':'), ensure_ascii=False).encode(), 6))
     # 기준일보다 오래된 종목(거래정지·데이터 지연)
     for it in kept:
         mk = it['id'][:2]
