@@ -669,7 +669,7 @@ function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
-    for(const [e,lab0,live,st,up,dup,xg] of legs){const lab=xg?`${xg}-\u0001${lab0}`:lab0;   // 연장 표기: 2주 넘는 마이너 파동 안을 나눈 것(예: C-A, 'C-' 부분은 작고 흐리게 — \u0001 = 표시 경계)
+    for(const [e,lab0,live,st,up,dup,xg] of legs){const lx=xg?`${xg}-${lab0}`:lab0,lab=lx.includes('-')?`\u0002${lx}\u0003`:lx;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게(\u0002~\u0003 = 표시 구간)
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
       // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
       //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
@@ -684,7 +684,9 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
   return [...g.values()]}
 const CIRC=/([\u2460-\u2473\u24B6-\u24E9])/g;
-const XPRE=/([^\s→\u0001]+-)\u0001/g;   // 연장 파동 앞 표기(속한 파동 + '-')
+// 라벨 HTML: 원 문자는 크게, 연장 표기 구간(\u0002~\u0003, 예: 3-3·Ⓐ-(A))은 글자 전체를 작고 흐리게
+const labHtml=t=>t.split(/\u0002([^\u0003]*)\u0003/).map((x,i)=>{const h=x.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return i%2?`<span style="font-size:.75em;opacity:.5;font-weight:500">${h}</span>`:h.replace(CIRC,'<span style="font-size:17px;line-height:1">$1</span>')}).join('');
 const ovs=[];
 function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.style.position='relative';
   const lay=document.createElement('div');lay.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3';host.appendChild(lay);
@@ -704,7 +706,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
-      el.innerHTML=gr.rows.map(r=>`<div style="color:${r.col}">${esc(r.text).replace(XPRE,'\u0002$1\u0003').replace(CIRC,'<span style="font-size:17px;line-height:1">$1</span>').replace(/\u0002/g,'<span style="font-size:.72em;opacity:.5;font-weight:500">').replace(/\u0003/g,'</span>')}</div>`).join('');
+      el.innerHTML=gr.rows.map(r=>`<div style="color:${r.col}">${labHtml(r.text)}</div>`).join('');
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
