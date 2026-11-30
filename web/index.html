@@ -662,12 +662,21 @@ function ctxLab(deg,lab,st){const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])
   for(let k=DEGO.indexOf(deg)-1;k>=0;k--){const L=lv[DEGO[k]];if(!L||!L.length)continue;const P=L[L.length-1];
     if(P[2]&&P[3]===st&&P[1]!==lab&&P[5]!==2)return `${P[1]}의 ${lab}`;if(P[2])break}
   return lab}
-function waveGroups(){const on=degOn(),g=new Map();
+// 안 쪼개진 하위 파동의 위 등급 파동(같은 시작·끝, 가장 큰 등급) → [등급, 글자]
+function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){const L=(ew?.lv||[]).find(x=>x[0]===DEGO[k]);
+  const P=L&&L[1].find(x=>x[3]===st&&(x[0]===e||(x[2]&&e===x[0])));if(P&&P[5]!==2)r=[DEGO[k],P[1]];else if(r)break}return r}
+function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
     for(const [e,lab,live,st,up,dup] of legs){
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
-      // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 생략(하위 글자로 쓰면 '5 → 1 → 2 → 1'처럼 순서가 틀려 보임, 보려면 위 등급 버튼)
+      // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
+      //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
+      if(dup===1){const pd=dupParent(deg,e,st);
+        if(pd&&!on.has(pd[0])&&!drawn.has(pd[0]+e+st)){drawn.add(pd[0]+e+st);
+          if(live){const t=snapT(st);if(prev)prev.text+=` → ${pd[1]} 진행`;else if(t&&st>=firstT)add(t,up?'belowBar':'aboveBar',pd[0],`→ ${pd[1]} 진행`);continue}
+          const t=e>=firstT?snapT(e):null;prev=null;if(t){add(t,up?'aboveBar':'belowBar',pd[0],pd[1]);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}continue}
+        prev=null;continue}
       if(dup){prev=null;continue}
       if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
       const t=e>=firstT?snapT(e):null;prev=null;
