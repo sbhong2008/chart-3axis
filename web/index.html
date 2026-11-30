@@ -217,10 +217,11 @@ const sigHtml=it=>{if(!it.sig)return'';const k=it.sig[1],v=verdictOf(it.id,k),be
   return`<span class="${v==='유효'?(bear?'dn':'up'):'muted'}">${k}</span>${v?` <small class="${VCLS[v]}">${v}</small>`:''}`};
 const DEGC0={'사이클':'#ff8a65','프라이머리':'#f48fb1','인터미디에이트':'#ce93d8','마이너':'#ffd54f','마이뉴트':'#90caf9'};
 const wvTxt=it=>(it.wv||[]).map(([d,l,st])=>`<span style="color:${DEGC0[d]}" title="${d} — ${st}부터">${l}</span>`).join(' ');
-// 엘리엇 표시: 등급마다 버튼(라벨·선 함께 켜고 끔), 기본 = 일봉 확인용 마이너·마이뉴트만 — localStorage 'ewDeg'(켠 등급 목록) 저장
-const DEG_DAY=['마이너','마이뉴트'],DEG_BIG=['사이클','프라이머리','인터미디에이트'],DEG_ALL=[...DEG_BIG,...DEG_DAY];
+// 엘리엇 표시: 등급마다 버튼(라벨·선 함께 켜고 끔), 기본 = 인터미디에이트·마이너 — localStorage 'ewDeg'(켠 등급 목록) 저장
+// 마이뉴트 = 하루보다 짧은 움직임(사용자 11/30) → 일봉 자료로는 셀 수 없어 표시 안 함, 마이너 = 1일~1주
+const DEG_DAY=['마이너'],DEG_BIG=['사이클','프라이머리','인터미디에이트'],DEG_ALL=[...DEG_BIG,...DEG_DAY],DEG_DEF=['인터미디에이트','마이너'];
 const ewOpt=k=>localStorage.getItem(k)==='1';
-const degOn=()=>{const v=localStorage.getItem('ewDeg');return new Set(v==null?DEG_DAY:v.split(',').filter(d=>DEG_ALL.includes(d)))};
+const degOn=()=>{const v=localStorage.getItem('ewDeg');return new Set(v==null?DEG_DEF:v.split(',').filter(d=>DEG_ALL.includes(d)))};
 function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   const sw=(d,x)=>`<b style="color:${DEGC0[d]}">●${d}</b> <small class="muted">${x}</small>`;
   const on=degOn(),DX={'사이클':'I·A','프라이머리':'①·Ⓐ','인터미디에이트':'(1)·(A)','마이너':'1~5·A~C','마이뉴트':'i~v·a~c'};
@@ -668,7 +669,7 @@ function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
   const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
-    for(const [e,lab,live,st,up,dup] of legs){
+    for(const [e,lab0,live,st,up,dup,xg] of legs){const lab=xg?`${xg}의 ${lab0}`:lab0;   // 연장 표기: 2주 넘는 마이너 파동 안을 나눈 것(예: C의 A)
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
       // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
       //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
@@ -770,9 +771,13 @@ window.__ewhFill();
 // ---------- 현재 상황·대응 방향 요약 (매 빌드 데이터로 자동 갱신, 종목 예외 없이 규칙으로만) ----------
 function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'ABCDEX'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
   const t=sym.replace(/^c(?=[IVABCDEX])/,'').replace(/[()]/g,'').toUpperCase();return {I:'1',II:'2',III:'3',IV:'4',V:'5'}[t]||t}
+// 연장 표기 행(…의 x)을 속한 파동 하나로 합침(요약·대응 규칙은 그 파동 기준, 진행 중이면 '(C의 B)'처럼 하위 표기를 덧붙임)
+function xCol(rows){const o=[];for(const r of rows){const x=r[6];if(!x){o.push(r);continue}const L=o[o.length-1];
+  if(L&&L.__x===x&&!L.__done){L[0]=r[0];L[2]=r[2];L.__sub=`${x}의 ${r[1]}`;if(r[2])L.__live=1;continue}
+  const n=[r[0],x,r[2],r[3],r[4],r[5]];n.__x=x;n.__sub=`${x}의 ${r[1]}`;o.push(n)}return o}
 function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=bars.length-1,P=x=>fmtP(x);
   const px=(d,low)=>{const t=snapT(d);if(!t)return null;const b=bars[dayIdx.get(t)];return low?b.low:b.high};
-  const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])=>[d,l]));
+  const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])=>[d,xCol(l)]));
   const pick=['마이너','인터미디에이트'].find(d=>{const L=lv[d],x=L&&L[L.length-1];return x&&x[2]&&x[5]!==2});   // 숨긴(원칙대로 못 붙인) 진행 라벨은 제외   // 일봉 확인용 주 등급
   const now=[],act=[];let tone='y',eBull=false;
   // 추세(ADX)
@@ -782,7 +787,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
   if(pick){const legs=lv[pick],cur=legs[legs.length-1],[,lab,,st,up]=cur,k=keyOf(lab),u=!!up,prev=legs[legs.length-2];
     const days=N-(dayIdx.get(snapT(st))??N);
     const ws=CUR?.wst,conf=ws?ws[2]===1:days>=3;   // 파동 확정 = 라벨·시작일이 3영업일 유지(또는 시작이 3영업일 이전)
-    now.push(`${pick} <b>${prev?prev[1]+' → ':''}${ctxLab(pick,lab,st)} ${u?'상승':'하락'}</b> 진행(${st.slice(5)}~, ${conf?'<span class="g">3영업일 확정</span>':`<span class="y">확정 전${ws&&ws[3]?` · 3일 전 ${ws[3]}`:` · ${days}일째`}</span>`})`);
+    now.push(`${pick} <b>${prev?prev[1]+' → ':''}${ctxLab(pick,lab,st)} ${u?'상승':'하락'}</b>${cur.__sub&&cur[2]?` <small>(${cur.__sub} 진행)</small>`:''} 진행(${st.slice(5)}~, ${conf?'<span class="g">3영업일 확정</span>':`<span class="y">확정 전${ws&&ws[3]?` · 3일 전 ${ws[3]}`:` · ${days}일째`}</span>`})`);
     const ref=(i,low)=>{const L=legs[legs.length-1-i];return L?px(L[3],low):null};
     const imp='12345'.includes(k),trendUp=imp?(k==='2'||k==='4'?!u:u):null;
     eBull=!!(imp&&trendUp&&'123'.includes(k))&&(CUR?.wst?CUR.wst[2]===1:days>=3);   // 확정된 파동만 근거로 셈

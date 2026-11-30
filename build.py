@@ -357,6 +357,8 @@ def ewh_one(args):
     k, b, d, start = args
     out = []
     src = b or d
+    if not src:
+        return k, []                                         # 자료 없음(받기 실패)
     n = len(src)
     for cut in range(max(1, n - EWH_SPAN), n - 1, EWH_STEP):
         bb = src[:cut + 1]
@@ -469,7 +471,7 @@ LSTART = None  # 장기(주봉 등급용) 시작일 — main 에서 설정
 def keep(k, b, start):
     """장기 일봉 b 로 엘리엇(일봉 2년 + 주봉 10년 등급)을 계산하고, 화면용 기간(start~)만 돌려줌."""
     d = [x for x in b if x['time'] >= start]
-    if k.startswith('IX:') or lead_note(k, b):
+    if b and (k.startswith('IX:') or lead_note(k, b)):
         EWL[k] = (b, None, start)
     try:
         EW[k] = elliott.analyze(d, b)

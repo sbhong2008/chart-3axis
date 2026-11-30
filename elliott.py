@@ -107,6 +107,10 @@ BAR_START = False
 WK_BAR = False                 # 주봉 등급: 충격 극점을 실제 봉으로 확인
 RESTART = 6.0                  # 규칙상 이어갈 수 없을 때 새로 세기 감점
 FLIP5 = True                   # 5파 뒤 반대 방향 새 충격 1파 허용(상위 5파 → A의 하위 1~5). False 는 주봉 큰 전환점 77→70% 하락 — 화면 등급은 vis_abc 로 강제
+MINUTE_OUT = False             # 마이뉴트 등급 내보내기(일봉 자료로는 하루 미만을 못 셈 → 끔)
+MINOR_MAX = 10                 # 마이너 파동 최대 기간(거래일) — 넘으면 안을 나눠 연장 표기
+UNIT_K = 0.5                   # 다시 세기 단위 다리 문턱 = 일봉 지그재그 문턱 × 0.5(중앙값 약 3거래일 — 마이너 1일~1주, 사용자 11/30)
+CLOSE_SKEL = True              # 일봉 파동 꼭지점 = 종가(고가·저가 아님)
 BULL_W = 3.0                   # 하락 충격(하락 추세 1~5)으로 세기 시작 감점 — 주식 장기 추세는 상승(하락은 조정 A·B·C). 4대 지수 큰 전환점 점수 변화 없음
 
 
@@ -801,13 +805,14 @@ def vis_abc(par, mid, low, trailing=True):
 
 TAIL_FLOOR = (.25, .4)          # 끝 구간 다시 세기: 앞 충격 마이너 파동 크기(중앙값) 대비 25% 미만 = 이 등급 아님, 40% 미만 감점(등급 비례)
 TAIL_CYCLE = 0.0               # 다시 센 구간 안에서 1~5 를 끝내고 A·B·C 로 넘어가는 감점(상승파는 연장·지연으로 유연하게, 사용자 11/29)
-TAIL_INT_FLOOR = (15, 30)      # 인터미디에이트 등급으로 셀 때: 끝난 파동 15거래일↑, 새 진행 파동 30거래일↑(또는 큰 움직임)
+TAIL_INT_FLOOR = (15, 30, 5)   # 인터미디에이트 등급으로 셀 때: 끝난 파동 15거래일↑, 새 진행 파동 30거래일↑(또는 큰 움직임), 프라이머리 안을 나눌 때 하한 5거래일
+TAIL_PRIM_T = 80               # 다시 센 파동 기간 중앙값이 80거래일(약 4개월)↑ = 프라이머리 기간 → 그 안 한 단계 아래를 인터미디에이트로
 TAIL_INT_T = 0                 # 다시 센 파동 기간 중앙값이 40거래일(약 2개월)↑ = 인터미디에이트 등급 → 그 안을 마이너로 나눔
 TAIL_RETR = (.236, .382)       # 새 반대 방향 파동 = 직전 파동 38.2% 이상 되돌림(23.6% 이상은 직전 파동 하위 구조 완성 때만)
 TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(계산 속도)
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
-TAIL_TFLOOR = 5                # 같은 원칙(시간, 사용자 등급 기간표 11/29: 마이너 = 수주·마이뉴트 = 수일): 끝난 마이너 파동은 최소 5거래일
-TAIL_LIVE_T = 10               # 새로 시작한 진행 중 마이너 파동: 10거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
+TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이뉴트 = 하루 미만 → 일봉에선 안 셈): 끝난 마이너 파동 하한 1거래일
+TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
 def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), relax=False):
@@ -1132,6 +1137,12 @@ def _tail_full(par, mid, low, units, bear=False):
         path = _parse_tail(U, ref, si0=3)
         if path:
             break
+    if not path and top < len(units) - 1:
+        # 기준점에서 1~5 로 못 셈(뒤에서 기준점 아래로 무너짐 등) = 창 최고점이 더 큰 순환의 끝 → 최고점부터 A·B·C … 로 셈
+        L0 = units[top]['e']
+        U = [dict(u, k='') for u in units if u['s'] >= L0]
+        if len(U) >= 2 and not U[0]['up']:
+            path = _parse_tail(U, ref, si0=0)
     if not path:
         return None
     U = [dict(u, k='') for u in units0 if u['s'] >= L0]     # 묶음·하위 라벨은 원래 가격으로
@@ -1172,11 +1183,12 @@ def _tail_full(par, mid, low, units, bear=False):
                     g2 = _merge(rest, [len(rest)])[0]
                     g2['k'] = {'1': '2', '3': '4', '5': 'A'}[gL['k']]
                     inter = inter[:-1] + [g1, g2]
-        for g in inter:
-            ku = [dict(u, k='') for u in (units if True else U) if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
+        def _sub(g, mb):                                     # 파동 g 안을 같은 규칙으로 한 묶음(1~5 또는 A·B·C)만 다시 셈 — 못 나누면 같은 파동(dup)
+            ku = [dict(u, k='') for u in units if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
             mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
-            sp = _parse_tail(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, si0=3 if mot else 0, single=True) if len(ku) >= 3 and ku[0]['up'] == (g['up'] != bear) else None
-            if sp:                                           # 인터미디에이트 안을 같은 규칙(마이너 기간·38.2% 되돌림)으로 한 묶음만
+            sp = _parse_tail(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, si0=3 if mot else 0, single=True,
+                             tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == (g['up'] != bear) else None
+            if sp:
                 Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
                 sub = []
                 for i2, j2, k2 in sp:
@@ -1184,12 +1196,32 @@ def _tail_full(par, mid, low, units, bear=False):
                     x['k'] = k2
                     sub.append(x)
             else:
-                sub = _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']], minbars=TAIL_TFLOOR, prefer_abc=not bear)
+                sub = _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']], minbars=mb, prefer_abc=not bear)
             if any(c.get('hide') for c in sub) or (len(sub) == 1 and not g['live']):
-                sub = [dict(g, dup=1)]                       # 원칙대로 못 나누면 = 같은 파동(마이너 글자 생략)
+                sub = [dict(g, dup=1)]
             for c in sub:
                 c.pop('hide', None)
-            minor += sub
+            return sub
+        fin_ = [g for g in inter if not g['live']]
+        if TAIL_PRIM_T and fin_ and statistics.median(g['e'] - g['s'] for g in fin_) >= TAIL_PRIM_T:
+            # 다시 센 파동이 수개월~1년(프라이머리 기간)이면 그 안 한 단계 아래를 인터미디에이트로(사용자 11/30: 한 달 넘는 파동 = 인터미디에이트 이상)
+            ex = []
+            for g in inter:
+                sb = _sub(g, TAIL_INT_FLOOR[2])
+                ex += [dict(c, dup=0) if c.get('dup') else c for c in sb]
+            inter = ex
+        for g in inter:
+            minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_TFLOOR)
+        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C의 1~5')
+            mm = []
+            for c in minor:
+                if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
+                    sb = _sub(c, TAIL_TFLOOR)
+                    if len(sb) > 1 and not any(x.get('dup') for x in sb):
+                        mm += [dict(x, xg=c['k']) for x in sb]
+                        continue
+                mm.append(c)
+            minor = mm
         new = minor
     i0 = next((i for i, c in enumerate(mid) if c['e'] > L0), len(mid))
     if i0 < len(mid) and mid[i0]['s'] < L0:                  # 기준점을 가로지르는 앞 다리는 기준점에서 자름
@@ -1515,13 +1547,17 @@ def weekly(bars):
         y, w, _ = dt.date.fromisoformat(b['time']).isocalendar()
         if not W or W[-1]['k'] != (y, w):
             W.append({'k': (y, w), 'high': b['high'], 'low': b['low'], 'close': b['close'], 'hd': b['time'], 'ld': b['time'],
-                      'hc': b['close'], 'lc': b['close'], 'volume': b.get('volume') or 0})
+                      'hc': b['close'], 'lc': b['close'], 'volume': b.get('volume') or 0, 'hcd': b['time'], 'lcd': b['time'], 'mxc': b['close'], 'mnc': b['close']})
         else:
             x = W[-1]
             if b['high'] >= x['high']:
                 x['high'], x['hd'], x['hc'] = b['high'], b['time'], b['close']
             if b['low'] <= x['low']:
                 x['low'], x['ld'], x['lc'] = b['low'], b['time'], b['close']
+            if b['close'] >= x['mxc']:
+                x['mxc'], x['hcd'] = b['close'], b['time']   # 주중 최고·최저 종가 날(일봉 뼈대 = 종가일 때 경계 날짜)
+            if b['close'] <= x['mnc']:
+                x['mnc'], x['lcd'] = b['close'], b['time']
             x['close'] = b['close']
             x['volume'] += b.get('volume') or 0
     return W
@@ -1632,8 +1668,9 @@ def analyze(daily, long_daily=None):
         out = wk = weekly_count(H, L, C, [w['volume'] for w in W], [w['hc'] for w in W], [w['lc'] for w in W])
         for deg, legs in out.items():
             low = ORDER[ORDER.index(deg) + 1]
-            rows = [(W[x['e']]['hd' if x['up'] else 'ld'], f"{sym(deg, x['xg'])}의 {sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
-                     W[x['s']]['ld' if x['up'] else 'hd'], int(x['up'])) + _extra(deg, x) for x in legs]
+            hd_, ld_ = ('hcd', 'lcd') if CLOSE_SKEL else ('hd', 'ld')
+            rows = [(W[x['e']][hd_ if x['up'] else ld_], f"{sym(deg, x['xg'])}의 {sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
+                     W[x['s']][ld_ if x['up'] else hd_], int(x['up'])) + _extra(deg, x) for x in legs]
             res.append((deg, rows))
             for e, _, live, st, _, *_ in rows:
                 must.add(st)
@@ -1644,6 +1681,8 @@ def analyze(daily, long_daily=None):
     if daily and len(daily) >= 60:
         H, L, C = [b['high'] for b in daily], [b['low'] for b in daily], [b['close'] for b in daily]
         th = auto_th(H, L, C, 1.5, .02, .08)
+        if CLOSE_SKEL:
+            H = L = C                                        # 일봉 뼈대 = 종가(사용자 11/30: 전고점 돌파·새 파동은 종가로 판정, 장중만 넘으면 돌파 실패)
         n = len(daily)
         mi = [i for i, b in enumerate(daily) if b['time'] in must and 0 < i < n - 1]
         out = count_all(H, L, C, th, DAILY_DEG[:2] if wint else DAILY_DEG, mi, V=[b.get('volume') or 0 for b in daily], enf=not wint)   # 주봉이 있으면 마이너 라벨이 바뀐 뒤 아래에서 강제
@@ -1667,7 +1706,7 @@ def analyze(daily, long_daily=None):
             relabel(out[lo], out.get(DAILY_DEG[0], []))      # → 마이뉴트
             if ENFORCE and DAILY_DEG[0] in out:
                 enforce(out[lo], out[DAILY_DEG[0]])
-        zz = zigzag(H, L, th)
+        zz = zigzag(H, L, th * UNIT_K)                     # 다시 세기 단위 다리 = 마이너(1일~1주) 크기
         units = [{'s': a[0], 'e': b_[0], 'k': '', 'up': a[1] == 'L', 'pa': math.log(a[2]), 'pb': math.log(b_[2]), 'ca': math.log(C[a[0]]), 'cb': math.log(C[b_[0]]),
                   'm': 1, 'live': j == len(zz) - 2} for j, (a, b_) in enumerate(zip(zz, zz[1:]))]
         if units:
@@ -1704,6 +1743,8 @@ def analyze(daily, long_daily=None):
             subdivide(out[lo], out[DAILY_DEG[0]], units)     # 마이뉴트가 마이너와 같으면(안 쪼개짐) 지그재그 다리로 다시 나눔
         for deg, legs in out.items():
             res.append((deg, [(daily[x['e']]['time'], sym(deg, x['k']), int(x['live']), daily[x['s']]['time'], int(x['up'])) + _extra(deg, x) for x in legs]))
+    if not MINUTE_OUT:
+        res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
-    cur = [[deg, legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
+    cur = [[deg, (f"{legs[-1][6]}의 " if len(legs[-1]) > 6 else '') + legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
     return {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
