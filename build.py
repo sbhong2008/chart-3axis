@@ -225,11 +225,29 @@ def kr_universe():
     return out
 
 
+def sp500_prev():
+    """S&P500 목록 대체: 배포된 직전 universe.json 의 S&P500 항목(위키백과가 자동 요청을 막을 때, 11/30 429)."""
+    req = urllib.request.Request(SITE_URL + 'data/universe.json', headers={'User-Agent': 'Mozilla/5.0'})
+    d = json.loads(urllib.request.urlopen(req, timeout=60).read())
+    return [{'id': x['id'], 'n': x['n'], 'm': 'S&P500', 's': x['s'], 'ind': x.get('ind', '')}
+            for x in d['items'] if x.get('m') == 'S&P500']
+
+
 def us_universe():
-    u = fdr.StockListing('S&P500')
     fix = {'BRKB': 'BRK.B', 'BFB': 'BF.B'}  # FDR 목록은 점(.)이 빠진 표기
-    items = [{'id': f"US:{fix.get(r.Symbol, r.Symbol)}", 'n': r.Name, 'm': 'S&P500',
-              's': US_SECTOR_KO.get(r.Sector, r.Sector), 'ind': r.Industry} for r in u.itertuples()]
+    items = None
+    for i in range(3):
+        try:
+            u = fdr.StockListing('S&P500')
+            items = [{'id': f"US:{fix.get(r.Symbol, r.Symbol)}", 'n': r.Name, 'm': 'S&P500',
+                      's': US_SECTOR_KO.get(r.Sector, r.Sector), 'ind': r.Industry} for r in u.itertuples()]
+            break
+        except Exception as e:
+            log(f'S&P500 목록 실패 {i + 1}/3', e)
+            time.sleep(20 * (i + 1))
+    if not items:
+        items = sp500_prev()
+        log(f'S&P500 목록 = 배포된 직전 목록 {len(items)}개로 대체')
     have = {it['id'] for it in items}
     try:
         nq = fdr.StockListing('NASDAQ')
