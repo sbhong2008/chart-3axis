@@ -1212,7 +1212,7 @@ def _tail_full(par, mid, low, units, bear=False):
             inter = ex
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_TFLOOR)
-        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C-1~5')
+        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C-1~4' 뒤 마지막 = 'C')
             mm = []
             for c in minor:
                 if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
@@ -1669,7 +1669,7 @@ def analyze(daily, long_daily=None):
         for deg, legs in out.items():
             low = ORDER[ORDER.index(deg) + 1]
             hd_, ld_ = ('hcd', 'lcd') if CLOSE_SKEL else ('hd', 'ld')
-            rows = [(W[x['e']][hd_ if x['up'] else ld_], f"{sym(deg, x['xg'])}-{sym(low, x['k'])}" if x.get('xg') else sym(deg, x['k']), int(x['live']),
+            rows = [(W[x['e']][hd_ if x['up'] else ld_], (f"{sym(deg, x['xg'])}-{sym(low, x['k'])}" if x['k'] not in '5CE' else sym(deg, x['xg'])) if x.get('xg') else sym(deg, x['k']), int(x['live']),
                      W[x['s']][ld_ if x['up'] else hd_], int(x['up'])) + _extra(deg, x) for x in legs]
             res.append((deg, rows))
             for e, _, live, st, _, *_ in rows:
@@ -1746,5 +1746,5 @@ def analyze(daily, long_daily=None):
     if not MINUTE_OUT:
         res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
-    cur = [[deg, (f"{legs[-1][6]}-" if len(legs[-1]) > 6 else '') + legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
+    cur = [[deg, (legs[-1][6] if legs[-1][1] in '5CE' else f"{legs[-1][6]}-{legs[-1][1]}") if len(legs[-1]) > 6 else legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
     return {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
