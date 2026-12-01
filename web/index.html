@@ -710,7 +710,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
@@ -883,17 +883,25 @@ window.__ewhFill();
    st.to=t;st.msg='';refresh();preview(pinsWith(st.sel,t))});
  // 차트 위 안내 막대(폰에서 위 패널이 화면 밖일 때도 보이게): 지금 단계·저장·취소 + 고른 날 미리보기 선
  // 끌어 놓기(마우스·손가락): 누른 라벨을 끌면 따라오는 세로선·날짜, 놓은 날 = 새 끝 날 → 저장 단추
- window.__mv.drag=(m,ev)=>{if(window.__ewCut)return;const host=document.getElementById('chartA'),x0=ev.clientX;let t=null,moved=false;
+ // 사용자 12/2 '드래그가 둔감, 다음 파동점으로 잘 안 감': ① 끄는 동안 덮개(잡기 막)를 차트 전체에 깔고 포인터를 붙잡음 — 미리보기가 라벨을 다시 그려도 끌기가 안 끊김
+ // ② 놓을 날은 손가락·마우스 근처(±약 18px)에서 같은 종류 꼭지(고점 끝 = 최고 종가, 저점 끝 = 최저 종가)로 자석처럼 붙음 — Alt(Option) 누르면 붙지 않고 그 봉 그대로
+ window.__mv.drag=(m,ev)=>{if(window.__ewCut)return;const host=document.getElementById('chartA'),x0=ev.clientX,y0=ev.clientY;let t=null,moved=false;
+   const cv=document.createElement('div');cv.style.cssText='position:absolute;inset:0;z-index:7;cursor:grabbing;touch-action:none;background:transparent';
    const g=document.createElement('div');g.style.cssText='position:absolute;top:0;bottom:0;border-left:2px dashed #4dd0e1;pointer-events:none;z-index:6;display:none';
+   const dt=document.createElement('div');dt.style.cssText='position:absolute;width:11px;height:11px;border-radius:50%;border:2px solid #fff;pointer-events:none;z-index:6;display:none';
    const tg=document.createElement('div');tg.style.cssText='position:absolute;top:30px;font:600 12px system-ui;color:#0f1115;background:#4dd0e1;padding:1px 6px;border-radius:3px;pointer-events:none;z-index:6;display:none;white-space:nowrap';
-   host.appendChild(g);host.appendChild(tg);window.__mv.pick(m);
-   const mv=e=>{if(Math.abs(e.clientX-x0)>4)moved=true;if(!moved)return;e.preventDefault();const r=host.getBoundingClientRect(),x=e.clientX-r.left,lg=chA.timeScale().coordinateToLogical(x);if(lg==null)return;
-     const i=Math.max(0,Math.min(bars.length-1,Math.round(lg))),t0=t;t=bars[i].time;const ok=t>st.lo&&t<st.hi&&t!==m.e,xx=chA.timeScale().timeToCoordinate(t);
+   host.appendChild(g);host.appendChild(dt);host.appendChild(tg);host.appendChild(cv);try{cv.setPointerCapture(ev.pointerId)}catch(e){}window.__mv.pick(m);
+   const snap=(lg,free)=>{const i=Math.max(0,Math.min(bars.length-1,Math.round(lg)));if(free)return i;
+     const sp=chA.timeScale().options().barSpacing||6,w=Math.max(1,Math.min(15,Math.round(18/sp)));let k=i;
+     for(let j=Math.max(0,i-w);j<=Math.min(bars.length-2,i+w);j++)if(m.up?bars[j].close>bars[k].close:bars[j].close<bars[k].close)k=j;return k};
+   const mv=e=>{if(Math.abs(e.clientX-x0)>2||Math.abs(e.clientY-y0)>2)moved=true;if(!moved)return;e.preventDefault();const r=host.getBoundingClientRect(),x=e.clientX-r.left,lg=chA.timeScale().coordinateToLogical(x);if(lg==null)return;
+     const i=snap(lg,e.altKey),t0=t;t=bars[i].time;const ok=t>st.lo&&t<st.hi&&t!==m.e,xx=chA.timeScale().timeToCoordinate(t),yy=csA.priceToCoordinate(bars[i].close);
      if(ok&&t!==t0){st.hov=t;preview(pinsWith(m,t))}
      g.style.display=tg.style.display='block';g.style.left=xx+'px';g.style.borderColor=ok?'#4dd0e1':'#ef5350';tg.style.background=ok?'#4dd0e1':'#ef5350';
-     tg.style.left=Math.min(r.width-110,xx+4)+'px';tg.textContent=`${m.lab} → ${t.slice(5)}${ok?'':' (범위 밖)'}`};
-   const up=()=>{st.hov=null;window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);g.remove();tg.remove();
-     if(!moved||!t)return;if(t===m.e)st.msg='같은 날입니다.';else if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;unpreview()}else{st.to=t;st.msg='';preview(pinsWith(m,t))}refresh()};
+     if(yy!=null){dt.style.display='block';dt.style.left=(xx-7.5)+'px';dt.style.top=(yy-7.5)+'px';dt.style.background=ok?'#4dd0e1':'#ef5350'}
+     tg.style.left=Math.min(r.width-110,xx+4)+'px';tg.textContent=`${m.lab} → ${t.slice(5)}${ok?'':t===m.e?' (같은 날)':' (범위 밖)'}`};
+   const up=()=>{st.hov=null;window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);[g,dt,tg,cv].forEach(x=>x.remove());
+     if(!moved||!t)return refresh();if(t===m.e){st.msg='같은 날입니다.';unpreview()}else if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;unpreview()}else{st.to=t;st.msg='';preview(pinsWith(m,t))}refresh()};
    window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true)};
  window.__mv.bar=()=>{if(!st.on)return null;const tx=window.__ewCut?'슬라이더를 오늘로 옮기세요':!st.sel?'파동 글자를 끌어 새 날에 놓으세요(또는 누른 뒤 새 날 누르기)':!(st.to||st.hov)?`${st.sel.deg} ${st.sel.lab} → 새 끝 날을 누르세요`:`${st.sel.deg} ${st.sel.lab}: ${st.sel.e.slice(5)} → ${(st.to||st.hov).slice(5)}${st.pv?` 미리보기 ${(()=>{const q=(st.pv.pin||[]).find(x=>x[0]===st.sel.deg&&x[1]===(st.to||st.hov));return q?{1:'✓',2:'△ 경계만',0:'✕ 규칙상 안 됨'}[q[2]]:''})()}`:''}`;
    return{html:`<b>${tx}</b>${st.msg?`<br><small>${st.msg}</small>`:''}${st.sel?` ${st.to?`<button data-a="save" ${st.busy?'disabled':''}>저장</button>`:''} <button data-a="can">${st.pv?'원래대로':'취소'}</button>`:''}`,to:st.to,
