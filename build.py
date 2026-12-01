@@ -350,6 +350,7 @@ def save_hist(out, h):
 
 # ---------- 시세 ----------
 EW = {}      # id → 엘리엇 다층 파동(elliott.analyze)
+EWS = {}     # id → 주봉 등급 상태(elliott.state_dump) — 화면 '파동 옮기기' 미리보기(브라우저 Pyodide 가 일봉 부분만 다시 셈), data/w/<f>.json
 EWL = {}     # id → (장기 일봉 또는 None, 화면 시작일): 파동 시점 1년치 다시 세기(지수·섹터지수·대장주)
 EWH = {}     # id → [(날짜, 그날까지 자료로 센 등급별 파동)] — 화면 '파동 시점' 슬라이더
 EWH_SPAN, EWH_STEP = 250, 5   # 다시 세기: 최근 250거래일을 5거래일 간격으로
@@ -500,7 +501,10 @@ def keep(k, b, start):
     if b and (k.startswith('IX:') or lead_note(k, b)):
         EWL[k] = (b, None, start)
     try:
-        EW[k] = elliott.analyze(d, b, pins=PINS.get(k))
+        ws = elliott.weekly_state(b)
+        EW[k] = elliott.analyze_rest(d, ws, pins=PINS.get(k))
+        if not k.startswith('SEC:'):
+            EWS[k] = elliott.state_dump(ws)
     except Exception as e:
         log('엘리엇 실패', k, e)
     return d
@@ -745,6 +749,7 @@ def main():
     if os.path.isdir(out):
         shutil.rmtree(out)
     shutil.copytree(os.path.join(HERE, 'web'), out)
+    shutil.copy(os.path.join(HERE, 'elliott.py'), out)      # 화면 '파동 옮기기' 미리보기(브라우저 Pyodide)가 같은 엔진으로 다시 셈
 
     # 1) 주요 지표
     items = [{'id': f'IX:{k}', 'n': n, 'm': '지표', 's': g, 'g': g} for k, _, _, n, g in INDICES]
@@ -855,6 +860,14 @@ def main():
             EHALL[it['id']] = enc = eh_encode(eh)
             with open(ep, 'w') as f_:
                 json.dump({'v': EW_VER, **enc}, f_, separators=(',', ':'), ensure_ascii=False)
+            if it['id'] in EWS:                              # 파동 옮기기 미리보기용 주봉 상태
+                wp = os.path.join(out, 'data', 'w', eh_path(it)) + '.json'
+                os.makedirs(os.path.dirname(wp), exist_ok=True)
+                ws_ = EWS[it['id']]
+                if mk != 'KR':                               # 화면 json 은 소수 2자리로 반올림 → 미리보기가 빌드와 같게 정확한 고가·저가·종가
+                    ws_ = dict(ws_, x={'h': [x_['high'] for x_ in b], 'l': [x_['low'] for x_ in b], 'c': [x_['close'] for x_ in b]})
+                with open(wp, 'w') as f_:
+                    json.dump(ws_, f_, separators=(',', ':'), ensure_ascii=False)
             if len(eh) > 1 or len(eh[0][0]) > 1:
                 it['eh'] = 1                                 # 목록 표시: 파동 시점 기록 있음(화면이 차트를 열 때 data/eh/<f>.json 을 받음)
         omk = mk if mk in ('KR', 'US') else {'한국': 'KR', '미국': 'US'}.get(it.get('g')) if mk == 'IX' else None

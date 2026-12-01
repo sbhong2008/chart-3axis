@@ -11,6 +11,7 @@
 등급 k 의 한 파동이 하위 파동 몇 개(m, 홀수)를 묶는지와 가격 규칙으로 점수를 매기고,
 1→2→3→4→5→A→B→C 순서(방향 d = 1파 방향)를 지키는 해석 중 점수가 가장 높은 것을 빔 탐색으로 고른다.
 """
+import copy
 import math
 import statistics
 
@@ -1708,27 +1709,11 @@ def _pin_zz(zz, pz, H=None, L=None, ins=False):
     return P
 
 
-def analyze(daily, long_daily=None, pins=None, _pm=0):
-    """daily: 화면용 일봉(2년), long_daily: 주봉 계산용 장기 일봉(2000~, 없으면 daily).
-    장기 자료가 있으면 주봉으로 인터미디에이트·프라이머리·사이클을 한 줄기로 세고, 그 경계를 일봉(마이너·마이뉴트)의
-    경계로 강제(상위 경계 = 하위 경계), 마이너 라벨은 주봉 인터미디에이트 안에서 다시 붙임. 없으면 일봉 3등급.
-    반환 ew = {'lv': [[등급, [[끝날짜, 표기, 진행중(0/1), 시작날짜, 고점끝(1)/저점끝(0)]...]]...],
-              'cur': [[등급, 표기, 시작날짜]...]} (큰 등급 먼저).
-    pins: 사용자 고정점(12/1) [[등급, 날짜, 표기, 고점끝(1)/저점끝(0)]...] — 그 날짜를 그 등급 파동 끝으로 강제하고 뒤는 같은 규칙으로 다시 셈,
-    결과 'pin' = [[날짜, 1 표기대로·2 경계만·0 적용 못 함]...]"""
+def weekly_state(src):
+    """주봉 등급(인터미디에이트·프라이머리·사이클) 계산 = 장기 일봉에만 달림 → 빌드가 한 번 세어 저장(data/w), 화면 '파동 옮기기'
+    미리보기는 이 상태 + 화면 일봉으로 analyze_rest 만 다시 셈(브라우저 Pyodide)"""
     res, must, wint, wk = [], set(), None, {}
-    tix0 = {b['time']: i for i, b in enumerate(daily or [])}
-    pz, pk = [], []                                          # (봉, 고점, 값) · (봉, 등급, 라벨)
-    for g, d_, lab, up in (pins or []):
-        b = tix0.get(d_)
-        if b is None or g not in ('인터미디에이트', '마이너'):
-            continue
-        lab = lab.replace('(', '').replace(')', '')
-        if g == '마이너' and '-' in lab:
-            g, lab = '마이너-', lab.split('-')[1]
-        pz.append((b, int(up), (daily[b]['close'] if CLOSE_SKEL else daily[b]['high' if up else 'low'])))
-        pk.append((b, g, lab))
-    W = weekly(long_daily or daily)
+    W = weekly(src)
     if len(W) >= 100:
         H, L, C = [w['high'] for w in W], [w['low'] for w in W], [w['close'] for w in W]
         out = wk = weekly_count(H, L, C, [w['volume'] for w in W], [w['hc'] for w in W], [w['lc'] for w in W])
@@ -1744,6 +1729,48 @@ def analyze(daily, long_daily=None, pins=None, _pm=0):
                     must.add(e)
             if deg == WEEK_DEG0:
                 wint = [(x, r) for x, r in zip(legs, rows)]
+    return {'res': res, 'must': must, 'wint': wint, 'wk': wk}
+
+
+def state_dump(s):
+    """weekly_state → JSON 용(wint 의 파동 = wk[WEEK_DEG0] 몇 번째)"""
+    w0 = s['wk'].get(WEEK_DEG0, [])
+    return {'res': [[d, [list(r) for r in rows]] for d, rows in s['res']], 'must': sorted(s['must']),
+            'wint': None if s['wint'] is None else [[next(i for i, y in enumerate(w0) if y is x), list(r)] for x, r in s['wint']], 'wk': s['wk']}
+
+
+def state_load(j):
+    wk = j['wk']
+    w0 = wk.get(WEEK_DEG0, [])
+    return {'res': [(d, [tuple(r) for r in rows]) for d, rows in j['res']], 'must': set(j['must']),
+            'wint': None if j['wint'] is None else [(w0[i], tuple(r)) for i, r in j['wint']], 'wk': wk}
+
+
+def analyze(daily, long_daily=None, pins=None):
+    return analyze_rest(daily, weekly_state(long_daily or daily), pins)
+
+
+def analyze_rest(daily, ws, pins=None, _pm=0):
+    """daily: 화면용 일봉(2년), long_daily: 주봉 계산용 장기 일봉(2000~, 없으면 daily).
+    장기 자료가 있으면 주봉으로 인터미디에이트·프라이머리·사이클을 한 줄기로 세고, 그 경계를 일봉(마이너·마이뉴트)의
+    경계로 강제(상위 경계 = 하위 경계), 마이너 라벨은 주봉 인터미디에이트 안에서 다시 붙임. 없으면 일봉 3등급.
+    반환 ew = {'lv': [[등급, [[끝날짜, 표기, 진행중(0/1), 시작날짜, 고점끝(1)/저점끝(0)]...]]...],
+              'cur': [[등급, 표기, 시작날짜]...]} (큰 등급 먼저).
+    pins: 사용자 고정점(12/1) [[등급, 날짜, 표기, 고점끝(1)/저점끝(0)]...] — 그 날짜를 그 등급 파동 끝으로 강제하고 뒤는 같은 규칙으로 다시 셈,
+    결과 'pin' = [[날짜, 1 표기대로·2 경계만·0 적용 못 함]...]"""
+    ws0, ws = ws, copy.deepcopy(ws)                          # 다시 셀 때(고정점 다른 방법) 원래 상태로
+    res, must, wint, wk = ws['res'], ws['must'], ws['wint'], ws['wk']
+    tix0 = {b['time']: i for i, b in enumerate(daily or [])}
+    pz, pk = [], []                                          # (봉, 고점, 값) · (봉, 등급, 라벨)
+    for g, d_, lab, up in (pins or []):
+        b = tix0.get(d_)
+        if b is None or g not in ('인터미디에이트', '마이너'):
+            continue
+        lab = lab.replace('(', '').replace(')', '')
+        if g == '마이너' and '-' in lab:
+            g, lab = '마이너-', lab.split('-')[1]
+        pz.append((b, int(up), (daily[b]['close'] if CLOSE_SKEL else daily[b]['high' if up else 'low'])))
+        pk.append((b, g, lab))
     if daily and len(daily) >= 60:
         H, L, C = [b['high'] for b in daily], [b['low'] for b in daily], [b['close'] for b in daily]
         th = auto_th(H, L, C, 1.5, .02, .08)
@@ -1826,7 +1853,7 @@ def analyze(daily, long_daily=None, pins=None, _pm=0):
         ew['pin'] = st
         if not any(x[2] for x in st):                        # 하나도 적용 못 함: 사이 극점을 넣어 다시 → 그래도 안 되면 고정점 없이 센 결과
             if _pm == 0:
-                return analyze(daily, long_daily, pins, 1)
-            ew = analyze(daily, long_daily)
+                return analyze_rest(daily, ws0, pins, 1)
+            ew = analyze_rest(daily, ws0)
             ew['pin'] = st
     return ew
