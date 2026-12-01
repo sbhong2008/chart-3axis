@@ -710,8 +710,8 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:pointer':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
-      if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onclick=ev=>{ev.stopPropagation();MV.pick(r.m)}});
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
+      if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
@@ -860,7 +860,19 @@ window.__ewhFill();
    if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;return refresh()}
    st.to=t;st.msg='';refresh()});
  // 차트 위 안내 막대(폰에서 위 패널이 화면 밖일 때도 보이게): 지금 단계·저장·취소 + 고른 날 미리보기 선
- window.__mv.bar=()=>{if(!st.on)return null;const tx=window.__ewCut?'슬라이더를 오늘로 옮기세요':!st.sel?'옮길 파동 글자를 누르세요':!st.to?`${st.sel.deg} ${st.sel.lab} → 새 끝 날을 누르세요`:`${st.sel.deg} ${st.sel.lab}: ${st.sel.e.slice(5)} → ${st.to.slice(5)}`;
+ // 끌어 놓기(마우스·손가락): 누른 라벨을 끌면 따라오는 세로선·날짜, 놓은 날 = 새 끝 날 → 저장 단추
+ window.__mv.drag=(m,ev)=>{if(window.__ewCut)return;const host=document.getElementById('chartA'),x0=ev.clientX;let t=null,moved=false;
+   const g=document.createElement('div');g.style.cssText='position:absolute;top:0;bottom:0;border-left:2px dashed #4dd0e1;pointer-events:none;z-index:6;display:none';
+   const tg=document.createElement('div');tg.style.cssText='position:absolute;top:30px;font:600 12px system-ui;color:#0f1115;background:#4dd0e1;padding:1px 6px;border-radius:3px;pointer-events:none;z-index:6;display:none;white-space:nowrap';
+   host.appendChild(g);host.appendChild(tg);window.__mv.pick(m);
+   const mv=e=>{if(Math.abs(e.clientX-x0)>4)moved=true;if(!moved)return;e.preventDefault();const r=host.getBoundingClientRect(),x=e.clientX-r.left,lg=chA.timeScale().coordinateToLogical(x);if(lg==null)return;
+     const i=Math.max(0,Math.min(bars.length-1,Math.round(lg)));t=bars[i].time;const ok=t>st.lo&&t<st.hi&&t!==m.e,xx=chA.timeScale().timeToCoordinate(t);
+     g.style.display=tg.style.display='block';g.style.left=xx+'px';g.style.borderColor=ok?'#4dd0e1':'#ef5350';tg.style.background=ok?'#4dd0e1':'#ef5350';
+     tg.style.left=Math.min(r.width-110,xx+4)+'px';tg.textContent=`${m.lab} → ${t.slice(5)}${ok?'':' (범위 밖)'}`};
+   const up=()=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);g.remove();tg.remove();
+     if(!moved||!t)return;if(t===m.e)st.msg='같은 날입니다.';else if(t<=st.lo||t>=st.hi)st.msg=`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;else{st.to=t;st.msg=''}refresh()};
+   window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true)};
+ window.__mv.bar=()=>{if(!st.on)return null;const tx=window.__ewCut?'슬라이더를 오늘로 옮기세요':!st.sel?'파동 글자를 끌어 새 날에 놓으세요(또는 누른 뒤 새 날 누르기)':!st.to?`${st.sel.deg} ${st.sel.lab} → 새 끝 날을 누르세요`:`${st.sel.deg} ${st.sel.lab}: ${st.sel.e.slice(5)} → ${st.to.slice(5)}`;
    return{html:`<b>${tx}</b>${st.msg?`<br><small>${st.msg}</small>`:''}${st.sel?` ${st.to?`<button data-a="save" ${st.busy?'disabled':''}>저장</button>`:''} <button data-a="can">취소</button>`:''}`,to:st.to,
      act:a=>{if(a==='can'){st.sel=st.to=null;st.msg='';refresh()}if(a==='save')document.getElementById('mvSave')?.click()}}};}
 drawDegSel();
