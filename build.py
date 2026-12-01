@@ -359,6 +359,13 @@ ITEM = {}                     # id → 종목 항목(대장주 고르기용)
 LEAD = defaultdict(list)      # (시장, 섹터) → [(점수, id)] 상위 EWH_LEAD
 import hashlib, threading
 _LK = threading.Lock()
+# 사용자 파동 고정점(12/1): 저장소 ew_pins.json = {종목 id: [[등급, 날짜, 표기, 고점끝 1/저점끝 0], ...]} — 화면 '파동 옮기기'가 커밋,
+# 그 날짜를 그 등급 파동 끝으로 강제하고 뒤는 같은 규칙으로 다시 셈(elliott.analyze pins). 지수·종목만(섹터지수 id 는 빌드마다 바뀜)
+PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ew_pins.json')
+try:
+    PINS = {k: v for k, v in json.load(open(PINS_PATH, encoding='utf-8')).items() if v and not k.startswith('SEC:')}
+except Exception:
+    PINS = {}
 # 파동 규칙 버전 = elliott.py 내용 + 기록 방식. 바뀌면 쌓인 기록은 옛 규칙이라 버림(항상 최신 규칙으로만 보여 줌)
 EW_VER = hashlib.sha1((open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'elliott.py'), 'rb').read()
                        + f'{EWH_SPAN}/{EWH_STEP}/730'.encode())).hexdigest()[:12]
@@ -383,7 +390,8 @@ def ewh_one(args):
         try:
             if b:
                 d0 = (dt.date.fromisoformat(bb[-1]['time']) - dt.timedelta(days=730)).isoformat()
-                ew = elliott.analyze([x for x in bb if x['time'] >= d0], bb)
+                pz = [x for x in PINS.get(k, []) if x[1] < bb[-1]['time']] or None   # 그날 이전 고정점만
+                ew = elliott.analyze([x for x in bb if x['time'] >= d0], bb, pins=pz)
             else:
                 ew = elliott.analyze(bb)
         except Exception:
@@ -492,7 +500,7 @@ def keep(k, b, start):
     if b and (k.startswith('IX:') or lead_note(k, b)):
         EWL[k] = (b, None, start)
     try:
-        EW[k] = elliott.analyze(d, b)
+        EW[k] = elliott.analyze(d, b, pins=PINS.get(k))
     except Exception as e:
         log('엘리엇 실패', k, e)
     return d
@@ -726,6 +734,7 @@ def main():
     ap.add_argument('--sector-diff', action='store_true', help='자료원 분류가 고정표와 어떻게 다른지 미리 보기(승인 판단용, 아무것도 안 바꿈)')
     ap.add_argument('--update-sector-lock', action='store_true', help='섹터 고정표를 지금 분류로 갱신하고 끝냄(사용자 승인 후 로컬에서만)')
     ap.add_argument('--markets', default='KR,US')
+    ap.add_argument('--ids', default='', help='시험용: 이 종목들(쉼표)만 더함(--limit 과 함께)')
     ap.add_argument('--days', type=int, default=730)
     ap.add_argument('--lstart', default='2000-01-01', help='엘리엇 주봉 등급(프라이머리·사이클)용 장기 시작일(고정 — 시작점에 따라 큰 등급 라벨이 바뀌지 않게, 국내는 자료원 한도 약 12년)')
     a = ap.parse_args()
@@ -752,7 +761,8 @@ def main():
         if a.update_sector_lock:
             continue
         if a.limit:
-            uni = uni[:a.limit] + [x for x in uni if x['m'] == 'ETF' or (x.get('nq') and x['n'][:1] in 'AB')][:a.limit]
+            uni = uni[:a.limit] + [x for x in uni if x['m'] == 'ETF' or (x.get('nq') and x['n'][:1] in 'AB')][:a.limit] \
+                + [x for x in uni if x['id'] in a.ids.split(',')]
         log(mk, '종목', len(uni))
         ITEM.update({it['id']: it for it in uni})
         if mk == 'KR':
@@ -1029,6 +1039,8 @@ def main():
         MKT[mk] = {'main': {k: v for k, v in (MS[a_] or {}).items() if k != 'ev'}, 'sub': {k: v for k, v in (MS[b_] or {}).items() if k != 'ev'},
                    'br': oneil.breadth(ser), 'grp': GSTAT.get(mk)}
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec='minutes')
+    with open(os.path.join(out, 'data', 'ew_pins.json'), 'w') as f:   # 이번 빌드에 쓴 고정점(화면: 반영됨/대기 구분)
+        json.dump(PINS, f, separators=(',', ':'), ensure_ascii=False)
     with open(os.path.join(out, 'data', 'universe.json'), 'w') as f:
         json.dump({'updated': now, 'mkt': MKT, 'items': kept}, f, separators=(',', ':'), ensure_ascii=False)
     stock_n = {mk: sum(1 for it in items if it['id'].startswith(mk + ':')) for mk in ('KR', 'US')}

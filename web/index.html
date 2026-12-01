@@ -228,8 +228,11 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   el.innerHTML=`${DEG_ALL.map(d=>`<button class="tab ${on.has(d)?'on':''}" data-deg="${d}" title="${d} 파동 라벨·선 ${on.has(d)?'숨기기':'보기'}" style="border-color:${DEGC0[d]};${on.has(d)?'':'opacity:.55'}"><b style="color:${DEGC0[d]}">●</b>${d} <small>${DX[d]}</small></button>`).join(' ')}
     <button class="tab ${ewOpt('ewLineOff')?'':'on'}" id="ewLine" title="켠 등급의 파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLineOff')?'연결':'끄기'}</button>
     <button class="tab ${patOn()?'on':''}" id="patBtn" title="오닐 바닥 패턴·피벗·매수 구간·손절선·50·200일선">패턴 ${patOn()?'숨기기':'보기'}</button>
+    ${CUR&&!CUR.id.startsWith('SEC:')?`<button class="tab ${window.__mv?.on?'on':''}" id="mvBtn" title="파동 끝점을 다른 날로 옮겨 고정 — 그 뒤 파동은 같은 규칙으로 다시 셈(다음 빌드에 반영, 모든 기기 공유)">파동 옮기기${window.__mv?.on?' 끝':''}</button>`:''}
     <span id="ewhSlot"></span>
+    <div id="mvPanel" style="display:none;margin-top:6px;padding:6px 8px;border:1px solid #4dd0e1;border-radius:6px;font-size:13px;line-height:1.6"></div>
 `;
+  const mb=document.getElementById('mvBtn');if(mb)mb.onclick=()=>window.__mv&&window.__mv.toggle();window.__mv&&window.__mv.panel();
   const t=k=>()=>{localStorage.setItem(k,ewOpt(k)?'0':'1');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   el.querySelectorAll('[data-deg]').forEach(b=>b.onclick=()=>{const o=degOn(),d=b.dataset.deg;o.has(d)?o.delete(d):o.add(d);
     localStorage.setItem('ewDeg',DEG_ALL.filter(x=>o.has(x)).join(','));drawDegSel();window.__applyWaves&&window.__applyWaves()});
@@ -667,7 +670,7 @@ function ctxLab(deg,lab,st){const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])
 function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){const L=(ew?.lv||[]).find(x=>x[0]===DEGO[k]);
   const P=L&&L[1].find(x=>x[3]===st&&(x[0]===e||(x[2]&&e===x[0])));if(P&&P[5]!==2)r=[DEGO[k],P[1]];else if(r)break}return r}
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
-  const add=(t,pos,deg,text)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text})};
+  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m})};   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
     for(const [e,lab0,live,st,up,dup,xg] of legs){const lx=xg?('5CE'.includes(lab0)?xg:`${xg}-${lab0}`):lab0,lab=lx.includes('-')?`\u0002${lx}\u0003`:lx;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
@@ -676,12 +679,12 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
       if(dup===1){const pd=dupParent(deg,e,st);
         if(pd&&!on.has(pd[0])&&!drawn.has(pd[0]+e+st)){drawn.add(pd[0]+e+st);
           if(live){const t=snapT(st);if(prev)prev.text+=` → ${pd[1]} 진행`;else if(t&&st>=firstT)add(t,up?'belowBar':'aboveBar',pd[0],`→ ${pd[1]} 진행`);continue}
-          const t=e>=firstT?snapT(e):null;prev=null;if(t){add(t,up?'aboveBar':'belowBar',pd[0],pd[1]);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}continue}
+          const t=e>=firstT?snapT(e):null;prev=null;if(t){add(t,up?'aboveBar':'belowBar',pd[0],pd[1],{deg:pd[0],e,lab:pd[1],up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}continue}
         prev=null;continue}
       if(dup){prev=null;continue}
       if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
       const t=e>=firstT?snapT(e):null;prev=null;
-      if(t){add(t,up?'aboveBar':'belowBar',deg,lab);const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
+      if(t){add(t,up?'aboveBar':'belowBar',deg,lab,{deg,e,lab:lx,up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
   return [...g.values()]}
 const CIRC=/([\u2460-\u2473\u24B6-\u24E9])/g;
 // 라벨 HTML: 원 문자는 크게, 연장 표기 구간(\u0002~\u0003, 예: 3-3·Ⓐ-(A))은 글자 전체를 작고 흐리게
@@ -700,16 +703,21 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     if(showSig){const sg=new Map();for(const m of markers){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
       const g=sg.get(k);if(!g.rows.some(r=>r.text===m.text))g.rows.push({text:m.text,col:m.color})}groups.push(...sg.values())}
     for(const g of waveGroups()){const rows=g.rows.filter(r=>showMinute||r.deg!=='마이뉴트');if(!rows.length)continue;
-      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:rows.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f'}))})}
+      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:rows.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m}))})}
     const items=[];
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
-      el.innerHTML=gr.rows.map(r=>`<div style="color:${r.col}">${labHtml(r.text)}</div>`).join('');
+      const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:pointer':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
+      if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onclick=ev=>{ev.stopPropagation();MV.pick(r.m)}});
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
+    if(window.__mv&&ser===csA)for(const [t0,tx] of window.__mv.lines()){const t=snapT(t0),x=t?ch.timeScale().timeToCoordinate(t):null;   // 저장했지만 아직 빌드에 반영 안 된 고정점
+      if(x==null||x<0||x>W)continue;const vl=document.createElement('div');vl.style.cssText=`position:absolute;left:${x}px;top:0;bottom:0;border-left:2px dotted rgba(255,183,77,.9)`;lay.appendChild(vl);
+      const tg=document.createElement('div');tg.style.cssText=`position:absolute;left:${Math.min(W-120,x+4)}px;top:22px;font:600 11px system-ui;color:#ffb74d;background:rgba(15,17,21,.85);padding:0 4px;border-radius:3px`;tg.textContent=tx;lay.appendChild(tg)}
     if(window.__ewCut&&ser===csA){const t=snapT(window.__ewCut),x=t?ch.timeScale().timeToCoordinate(t):null;
       if(x!=null&&x>=0&&x<=W){const vl=document.createElement('div');vl.style.cssText=`position:absolute;left:${x}px;top:0;bottom:0;border-left:1px dashed rgba(38,198,218,.8)`;lay.appendChild(vl);
         const tg=document.createElement('div');tg.style.cssText=`position:absolute;left:${Math.min(W-70,x+4)}px;top:4px;font:600 11px system-ui;color:#4dd0e1;background:rgba(15,17,21,.8);padding:0 4px;border-radius:3px`;tg.textContent=window.__ewCut+' 기준';lay.appendChild(tg)}}
@@ -771,6 +779,81 @@ window.__ewhFill=()=>{const slot=document.getElementById('ewhSlot');if(!slot||!E
     ew=ewhI>=EWH.length?EW0:{lv:EWH[ewhI].lv,cur:[]};window.__ewCut=ewhI>=EWH.length?null:EWH[ewhI].d;
     document.getElementById('ewhD').textContent=lab();applyWaves()}};
 window.__ewhFill();
+// ---------- 파동 옮기기(사용자 고정점, 12/1): 파동 끝점을 다른 날로 옮기면 그 날을 그 등급 파동 끝으로 고정하고 뒤는 같은 규칙으로 다시 셈 ----------
+// 고정점 = 저장소 ew_pins.json {종목: [[등급, 날짜, 표기, 고점끝]]} — 이 화면이 GitHub API 로 커밋(토큰은 이 기기 localStorage 'ghTok'), 다음 빌드(elliott.analyze pins)에 반영.
+// 빌드에 쓴 고정점 = data/ew_pins.json, 적용 결과 = 종목 json ew.pin [[등급, 날짜, 1 표기대로·2 경계만·0 적용 못 함]]
+{const ID=CUR?.id,GH={o:location.hostname.split('.')[0],r:location.pathname.split('/')[1]};
+ const BUILT=(ew?.pin||[]),st={on:false,sel:null,to:null,desired:null,sha:null,built:null,msg:'',busy:false};
+ const tok=()=>localStorage.getItem('ghTok')||'';
+ const b64d=x=>new TextDecoder().decode(Uint8Array.from(atob(x.replace(/\n/g,'')),c=>c.charCodeAt(0)));
+ const b64e=x=>{const u=new TextEncoder().encode(x);let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)};
+ async function gh(path,opt={}){const r=await fetch(`https://api.github.com/repos/${GH.o}/${GH.r}/${path}`,{...opt,cache:'no-store',
+   headers:{Authorization:`Bearer ${tok()}`,Accept:'application/vnd.github+json','Content-Type':'application/json'}});
+   if(!r.ok)throw new Error(`${r.status} ${(await r.text()).slice(0,100)}`);return r.status===204?null:r.json()}
+ async function getAll(){if(IS_LOCAL){const v=localStorage.getItem('ewPinsLocal');   // 로컬 미리보기 = 이 기기에만(처음엔 빌드에 쓴 고정점)
+     return{data:v?JSON.parse(v):await fetch(`${DATA}ew_pins.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).catch(()=>({})),sha:null}}
+   const j=await gh('contents/ew_pins.json');return{data:JSON.parse(b64d(j.content)),sha:j.sha}}
+ async function putAll(data,sha,msg){const keys=Object.keys(data).filter(k=>data[k]?.length).sort(),o={};keys.forEach(k=>o[k]=data[k]);
+   if(IS_LOCAL){localStorage.setItem('ewPinsLocal',JSON.stringify(o));return}
+   await gh('contents/ew_pins.json',{method:'PUT',body:JSON.stringify({message:msg,content:b64e('{\n'+keys.map(k=>` ${JSON.stringify(k)}: ${JSON.stringify(o[k])}`).join(',\n')+'\n}\n'),sha})})}
+ fetch(`${DATA}ew_pins.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).then(j=>{st.built=j[ID]||[];refresh()}).catch(()=>{st.built=[]});
+ const same=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
+ const pend=()=>st.desired&&st.built&&!same(st.desired,st.built)?st.desired.filter(p=>!st.built.some(q=>same(p,q))):[];
+ const gone=()=>st.desired&&st.built&&!same(st.desired,st.built)?st.built.filter(p=>!st.desired.some(q=>same(p,q))):[];
+ async function load(){if(!tok()&&!IS_LOCAL)return;try{const a=await getAll();st.desired=a.data[ID]||[];st.sha=a.sha}catch(e){st.msg=`고정점 읽기 실패: ${e.message}`}refresh()}
+ const SN={1:'고정됨',2:'경계만 고정(표기는 규칙상 다름)',0:'규칙상 적용 못 함'};
+ function refresh(){panel();ovs.forEach(f=>f())}
+ function rowsOf(deg){return((ew?.lv||[]).find(x=>x[0]===deg)||[,[]])[1]}
+ function panel(){const el=document.getElementById('mvPanel');if(!el)return;el.style.display=st.on?'block':'none';if(!st.on)return;
+   const h=[];
+   if(!tok()&&!IS_LOCAL){h.push(`고정점은 저장소(ew_pins.json)에 저장돼 모든 기기에서 같이 보입니다. 이 기기에서 처음 한 번 GitHub 토큰이 필요합니다(이 기기에만 저장).<br>
+     <small class="muted">GitHub → Settings → Developer settings → Fine-grained tokens → 저장소 ${GH.r} 만, 권한 Contents·Actions = Read and write</small><br>
+     <input id="mvTok" type="password" placeholder="github_pat_…" style="width:60%;background:#0f1115;border:1px solid #2a2e38;color:#e6e8ec;padding:4px;border-radius:4px"> <button class="tab" id="mvTokOk">저장</button>`)}
+   else{
+     if(window.__ewCut)h.push('<span class="y">파동 시점 슬라이더를 오늘(맨 오른쪽)로 옮긴 뒤 고를 수 있습니다.</span>');
+     else if(!st.sel)h.push('옮길 파동 글자(끝점)를 누르세요. 진행 중 파동은 끝점이 없어 옮길 수 없습니다.');
+     else if(!st.to)h.push(`<b style="color:${DEGC[st.sel.deg]}">${st.sel.deg} ${st.sel.lab}</b> (${st.sel.e}) 선택 — 차트에서 새 끝 날을 누르세요 (가능 범위 ${st.lo.slice(5)} ~ ${st.hi.slice(5)}, 앞·뒤 같은 등급 꺾임점 사이)
+       ${(st.desired||[]).some(p=>p[0]===st.sel.deg&&p[1]===st.sel.e)?' <button class="tab" id="mvRel">고정 해제</button>':''} <button class="tab" id="mvCan">취소</button>`);
+     else h.push(`<b style="color:${DEGC[st.sel.deg]}">${st.sel.deg} ${st.sel.lab}</b> 끝: ${st.sel.e} → <b>${st.to}</b> 로 고정하고 저장할까요? 그 뒤 파동은 다음 빌드에서 같은 규칙으로 다시 셉니다.
+       <button class="tab on" id="mvSave" ${st.busy?'disabled':''}>저장</button> <button class="tab" id="mvCan">취소</button>`);
+     const ap=BUILT.map(([g,d,s])=>`${g} ${d.slice(5)} ${s===1?'✓':s===2?'△':'✕'} <small class="muted">${SN[s]}</small>`);
+     if(ap.length)h.push(`<br>반영된 고정점: ${ap.join(' · ')}`);
+     const pd=pend(),gn=gone();
+     if(pd.length||gn.length)h.push(`<br><span style="color:#ffb74d">빌드 대기: ${[...pd.map(p=>`${p[0]} ${p[2]} → ${p[1].slice(5)}`),...gn.map(p=>`${p[0]} ${p[1].slice(5)} 해제`)].join(' · ')}</span>
+       ${IS_LOCAL?'':' <button class="tab" id="mvRun" '+(st.busy?'disabled':'')+'>지금 빌드</button>'}`);
+     if(!IS_LOCAL)h.push(` <button class="tab" id="mvTokDel" title="이 기기에 저장한 GitHub 토큰 지우기" style="opacity:.6">토큰 지우기</button>`)}
+   if(st.msg)h.push(`<br><small>${st.msg}</small>`);
+   el.innerHTML=h.join('');
+   const on=(id,f)=>{const b=document.getElementById(id);if(b)b.onclick=f};
+   on('mvTokOk',()=>{const v=document.getElementById('mvTok').value.trim();if(v){localStorage.setItem('ghTok',v);st.msg='';load()}});
+   on('mvTokDel',()=>{localStorage.removeItem('ghTok');st.desired=null;st.msg='토큰을 지웠습니다.';refresh()});
+   on('mvCan',()=>{st.sel=st.to=null;st.msg='';refresh()});
+   on('mvRel',()=>save(st.desired.filter(p=>!(p[0]===st.sel.deg&&p[1]===st.sel.e)),`${st.sel.deg} ${st.sel.lab} ${st.sel.e} 고정 해제`));
+   on('mvSave',()=>save([...(st.desired||[]).filter(p=>!(p[0]===st.sel.deg&&p[1]===st.sel.e)),[st.sel.deg,st.to,st.sel.lab,st.sel.up?1:0]].sort((a,b)=>a[1]<b[1]?-1:1),
+     `${st.sel.deg} ${st.sel.lab} 끝 ${st.sel.e} → ${st.to}`));
+   on('mvRun',run)}
+ async function save(list,what){st.busy=true;st.msg='저장 중…';panel();
+   try{const a=await getAll();a.data[ID]=list;await putAll(a.data,a.sha,`파동 고정점 ${ID}: ${what} [skip ci]`);st.desired=list;st.sel=st.to=null;
+     st.msg=`저장했습니다(${what}). 다음 빌드(평일 16:40·06:30 KST)에 반영됩니다${IS_LOCAL?' — 로컬 미리보기: 이 기기에만 저장':''}.`}
+   catch(e){st.msg=`저장 실패: ${e.message}${String(e.message).startsWith('409')?' — 다른 기기에서 먼저 바뀜, 다시 눌러 주세요':''}`}
+   st.busy=false;refresh()}
+ async function run(){st.busy=true;st.msg='배포 상태 확인 중…';panel();
+   try{const a=await gh('actions/runs?status=in_progress&per_page=1'),q=await gh('actions/runs?status=queued&per_page=1');
+     if(a.total_count||q.total_count)st.msg='지금 배포가 진행 중입니다 — 새 빌드를 시작하면 진행 중 배포가 취소되므로, 끝난 뒤 다시 눌러 주세요.';
+     else{await gh('actions/workflows/build.yml/dispatches',{method:'POST',body:JSON.stringify({ref:'main'})});st.msg='빌드를 시작했습니다(약 50~75분 뒤 반영).'}}
+   catch(e){st.msg=`빌드 시작 실패: ${e.message}`}st.busy=false;panel()}
+ window.__mv={get on(){return st.on},get sel(){return st.sel},
+   toggle(){st.on=!st.on;st.sel=st.to=null;st.msg='';if(st.on&&st.desired==null)load();drawDegSel();refresh()},
+   panel,
+   pick(m){if(window.__ewCut)return;const R=rowsOf(m.deg).filter(r=>!(r[5]===2));const k=R.findIndex(r=>r[0]===m.e&&!r[2]);
+     st.sel=m;st.to=null;st.lo=k>=0?R[k][3]:firstT;st.hi=k>=0&&R[k+1]?(R[k+1][2]?bars[bars.length-1].time:R[k+1][0]):bars[bars.length-1].time;st.msg='';refresh()},
+   mark(m){const b=BUILT.find(([g,d])=>g===m.deg&&d===m.e);return b?`<span title="${SN[b[2]]}" style="font-size:.8em"> 📌${b[2]===1?'':b[2]===2?'△':'✕'}</span>`:''},
+   lines(){return pend().map(p=>[p[1],`📌 ${p[0]} ${p[2]} 대기`])}};
+ chA.subscribeClick(p=>{if(!st.on||!st.sel||p.logical==null)return;const t=bars[Math.max(0,Math.min(bars.length-1,Math.round(p.logical)))].time;
+   if(t===st.sel.e){st.msg='같은 날입니다.';return panel()}
+   if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} ~ ${st.hi.slice(5)} 사이).`;return panel()}
+   st.to=t;st.msg='';panel()});}
+drawDegSel();
 // ---------- 현재 상황·대응 방향 요약 (매 빌드 데이터로 자동 갱신, 종목 예외 없이 규칙으로만) ----------
 function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'ABCDEX'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
   const t=sym.replace(/^c(?=[IVABCDEX])/,'').replace(/[()]/g,'').toUpperCase();return {I:'1',II:'2',III:'3',IV:'4',V:'5'}[t]||t}
