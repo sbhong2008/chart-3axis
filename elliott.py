@@ -816,7 +816,7 @@ TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이�
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
-def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), relax=False, pin=()):
+def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), relax=False, pin=(), ban=()):
     """끝 구간 다시 세기(사용자 원칙 11/29): 마지막 상승 5파 고점 T 뒤 단위 다리 U(첫 다리 = 하락)를
     문법 A·B·C → 1~5 → A·B·C … 로 나눔. 규칙을 지키는 해석 중 가장 세밀한(파동 수가 많은) 것을 고르고,
     규칙이 깨지면(예: 새 1·2파가 1파 시작 아래로 무너짐) 자연히 더 큰 A·B·C 로 다시 셈.
@@ -827,6 +827,9 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
     pinl = {j: k for j, k in pin if 0 < j <= n}             # 사용자 고정점(12/1): 피벗 j 에서 파동이 끝나야 함(k = 그 파동 라벨, None = 경계만)
     if pinl:
         cuts = tuple(sorted(set(cuts) | {j for j in pinl if j < n}))
+    ban = {j for j in ban if 0 < j < n and j not in pinl}   # 사용자 제거점(12/2): 피벗 j 에서 이 등급 파동이 끝나면 안 됨(앞뒤가 한 파동으로 합쳐지게)
+    if ban:
+        cuts = tuple(c for c in cuts if c not in ban)
     SEQ = 'ABC12345'
     DN = set('AC24')
     lo1, lo2 = TAIL_FLOOR
@@ -875,6 +878,8 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
                     if cuts and any(i < c < j for c in cuts):
                         continue                             # 하위 등급이 끝낸 경계(하위 5파·C파 완료)를 가로지르는 파동 불가
                     if pinl.get(j) and pinl[j] != k:
+                        continue
+                    if j in ban:
                         continue                             # 고정점에서 끝나는 파동 = 사용자가 정한 라벨
                     jj = j                                   # 규칙에 쓸 파동 끝 피벗
                     if j == n and lastlive:
@@ -1156,13 +1161,18 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
 
     def _pix(Ux, deg, s=None, e=None, lab=True):           # 고정점(봉 번호) → Ux 피벗 번호. lab=False = 경계만
         m = {u['e']: j + 1 for j, u in enumerate(Ux)}
-        return tuple((m[b], k if lab else None) for b, g, k in pins
-                     if g == deg and b in m and (s is None or s < b < e))
+        return tuple((m[b], (k or None) if lab else None) for b, g, k in pins
+                     if g == deg and b in m and k != '-' and (s is None or s < b < e))
 
-    def _pt(Ux, ref_, deg, s=None, e=None, **kw):          # 고정점 있으면 라벨까지 → 경계만 → 없이 순서로 셈
-        for pv in ((_pix(Ux, deg, s, e), _pix(Ux, deg, s, e, False)) if pins else ()):
-            if pv:
-                r = _parse_tail(Ux, ref_, pin=pv, **kw)
+    def _bx(Ux, deg, s=None, e=None):                      # 사용자 제거점 → Ux 피벗 번호
+        m = {u['e']: j + 1 for j, u in enumerate(Ux)}
+        return tuple(m[b] for b, g, k in pins if (g == deg or (g, deg) == ('마이너', '마이너-')) and k == '-' and b in m and (s is None or s < b < e))   # 마이너 제거점 = 연장 표기 경계도 없앰
+
+    def _pt(Ux, ref_, deg, s=None, e=None, **kw):          # 고정점 있으면 라벨까지 → 경계만 → 없이 순서로 셈(제거점은 계속 지킴 → 안 되면 무시)
+        bx = _bx(Ux, deg, s, e) if pins else ()
+        for pv in ((_pix(Ux, deg, s, e), _pix(Ux, deg, s, e, False), ()) if pins else ()):
+            if pv or bx:
+                r = _parse_tail(Ux, ref_, pin=pv, ban=bx, **kw)
                 if r:
                     return r
         return _parse_tail(Ux, ref_, **kw)
@@ -1183,10 +1193,11 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
             pi = _parse_tail(Ui, rfin, si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts[-1:])
         fin0 = [Ui[j - 1]['e'] - Ui[i]['s'] for i, j, _ in (pi or []) if not (j == len(Ui) and Ui[-1].get('live', True))]
         prim = bool(TAIL_PRIM_T and fin0 and statistics.median(fin0) >= TAIL_PRIM_T)
-        if pins and not prim and _pix(Ui, '인터미디에이트'):   # 사용자 고정점(인터미디에이트): 그 점에서 끝나게 다시 셈
+        if pins and not prim and (_pix(Ui, '인터미디에이트') or _bx(Ui, '인터미디에이트')):   # 사용자 고정점·제거점(인터미디에이트): 그대로 다시 셈
             for cx in ((cuts, cuts[-1:], ()) if cuts else ((),)):
                 pp = _pt(Ui, rfin, '인터미디에이트', si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cx)
-                if pp and {j for j, _ in _pix(Ui, '인터미디에이트')} & {j for _, j, _ in pp}:
+                if pp and (not _pix(Ui, '인터미디에이트') or {j for j, _ in _pix(Ui, '인터미디에이트')} & {j for _, j, _ in pp}) \
+                        and not set(_bx(Ui, '인터미디에이트')) & {j for _, j, _ in pp}:
                     pi = pp
                     break
         if pi:
@@ -1687,7 +1698,7 @@ def _merge_rows(res, wint, par, jx, nr, prim=()):
 def _pin_zz(zz, pz, H=None, L=None, ins=False):
     """사용자 고정점(봉 번호, 고점 여부)을 지그재그 피벗에 넣음 — 고정점 옆에 같은 종류가 오면 고정점이 아닌 쪽을 빼고(ins=False,
     단 마지막 진행 중 극점은 안 뺌), ins=True 거나 마지막이면 그 사이 반대 극점을 넣음(뒤 추세 보존). 고정점이 아닌 둘은 덜 극단인 쪽을 뺌"""
-    P = [x for x in zz if x[0] not in {b for b, _, _ in pz}] + [(b, 'H' if up else 'L', v, 1) for b, up, v in pz]
+    P = [x for x in zz if x[0] not in {b for b, *_ in pz}] + [(b, 'H' if up else 'L', v, x_[0] if x_ else 1) for b, up, v, *x_ in pz]   # 4번째 2 = 추가점(사이 극점 넣기 우선)
     P.sort(key=lambda x: x[0])
     q = 0
     while q < len(P) - 1:
@@ -1697,7 +1708,7 @@ def _pin_zz(zz, pz, H=None, L=None, ins=False):
             continue
         if len(a) > 3 and len(c) > 3:
             return zz                                        # 고점 둘(저점 둘)을 연달아 고정 = 불가 → 고정점 무시
-        if (len(a) > 3 or len(c) > 3) and H is not None and c[0] - a[0] >= 2 and (ins or (len(a) > 3 and q + 1 == len(P) - 1)):
+        if (len(a) > 3 or len(c) > 3) and H is not None and c[0] - a[0] >= 2 and (ins or (len(a) > 3 and q + 1 == len(P) - 1) or 2 in (a[3:] + c[3:])):
             rg = range(a[0] + 1, c[0])
             m = min(rg, key=lambda i: L[i]) if a[1] == 'H' else max(rg, key=lambda i: H[i])
             P.insert(q + 1, (m, 'L' if a[1] == 'H' else 'H', L[m] if a[1] == 'H' else H[m]))
@@ -1762,14 +1773,15 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
     res, must, wint, wk = ws['res'], ws['must'], ws['wint'], ws['wk']
     tix0 = {b['time']: i for i, b in enumerate(daily or [])}
     pz, pk = [], []                                          # (봉, 고점, 값) · (봉, 등급, 라벨)
-    for g, d_, lab, up in (pins or []):
+    for g, d_, lab, up in (pins or []):                    # 표기 '-' = 제거점(그 날 이 등급 경계 없앰), '' = 추가점(그 날 경계 새로, 표기는 규칙대로) — 사용자 12/2
         b = tix0.get(d_)
         if b is None or g not in ('인터미디에이트', '마이너'):
             continue
         lab = lab.replace('(', '').replace(')', '')
-        if g == '마이너' and '-' in lab:
+        if g == '마이너' and '-' in lab[1:]:
             g, lab = '마이너-', lab.split('-')[1]
-        pz.append((b, int(up), (daily[b]['close'] if CLOSE_SKEL else daily[b]['high' if up else 'low'])))
+        if lab != '-':
+            pz.append((b, int(up), (daily[b]['close'] if CLOSE_SKEL else daily[b]['high' if up else 'low']), 2 if lab == '' else 1))
         pk.append((b, g, lab))
     if daily and len(daily) >= 60:
         H, L, C = [b['high'] for b in daily], [b['low'] for b in daily], [b['close'] for b in daily]
@@ -1777,7 +1789,7 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
         if CLOSE_SKEL:
             H = L = C                                        # 일봉 뼈대 = 종가(사용자 11/30: 전고점 돌파·새 파동은 종가로 판정, 장중만 넘으면 돌파 실패)
         n = len(daily)
-        mi = sorted({i for i, b in enumerate(daily) if b['time'] in must and 0 < i < n - 1} | {b for b, _, _ in pz if 0 < b < n - 1})
+        mi = sorted({i for i, b in enumerate(daily) if b['time'] in must and 0 < i < n - 1} | {b for b, *_ in pz if 0 < b < n - 1})
         out = count_all(H, L, C, th, DAILY_DEG[:2] if wint else DAILY_DEG, mi, V=[b.get('volume') or 0 for b in daily], enf=not wint)   # 주봉이 있으면 마이너 라벨이 바뀐 뒤 아래에서 강제
         lo = DAILY_DEG[1]
         if wint and lo in out:
@@ -1849,7 +1861,10 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
         for g, d_, lab, up in pins:
             rows = [r for r in lv.get(g, []) if r[0] == d_ and not r[2]]
             disp = lambda r: ((r[6] if r[1] in '5CE' else f"{r[6]}-{r[1]}") if len(r) > 6 else r[1])
-            st.append([g, d_, 1 if any(disp(r) == lab for r in rows) else 2 if rows else 0])
+            if lab == '-':
+                st.append([g, d_, 0 if rows else 1])         # 제거점: 그 날 끝나는 파동이 없어졌으면 적용
+            else:
+                st.append([g, d_, 1 if any(disp(r) == lab for r in rows) or (lab == '' and rows) else 2 if rows else 0])
         ew['pin'] = st
         if not any(x[2] for x in st):                        # 하나도 적용 못 함: 사이 극점을 넣어 다시 → 그래도 안 되면 고정점 없이 센 결과
             if _pm == 0:
