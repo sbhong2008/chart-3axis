@@ -1683,8 +1683,9 @@ def _merge_rows(res, wint, par, jx, nr, prim=()):
         wint[a:b + 1] = [(dict(wint[a][0], k=k or 'A', live=R[-1]['live']), row)]
 
 
-def _pin_zz(zz, pz):
-    """사용자 고정점(봉 번호, 고점 여부)을 지그재그 피벗에 넣음 — 같은 종류가 연달아 오면 고정점이 아닌 쪽(덜 극단)을 뺌"""
+def _pin_zz(zz, pz, H=None, L=None, ins=False):
+    """사용자 고정점(봉 번호, 고점 여부)을 지그재그 피벗에 넣음 — 고정점 옆에 같은 종류가 오면 고정점이 아닌 쪽을 빼고(ins=False,
+    단 마지막 진행 중 극점은 안 뺌), ins=True 거나 마지막이면 그 사이 반대 극점을 넣음(뒤 추세 보존). 고정점이 아닌 둘은 덜 극단인 쪽을 뺌"""
     P = [x for x in zz if x[0] not in {b for b, _, _ in pz}] + [(b, 'H' if up else 'L', v, 1) for b, up, v in pz]
     P.sort(key=lambda x: x[0])
     q = 0
@@ -1695,13 +1696,19 @@ def _pin_zz(zz, pz):
             continue
         if len(a) > 3 and len(c) > 3:
             return zz                                        # 고점 둘(저점 둘)을 연달아 고정 = 불가 → 고정점 무시
+        if (len(a) > 3 or len(c) > 3) and H is not None and c[0] - a[0] >= 2 and (ins or (len(a) > 3 and q + 1 == len(P) - 1)):
+            rg = range(a[0] + 1, c[0])
+            m = min(rg, key=lambda i: L[i]) if a[1] == 'H' else max(rg, key=lambda i: H[i])
+            P.insert(q + 1, (m, 'L' if a[1] == 'H' else 'H', L[m] if a[1] == 'H' else H[m]))
+            q += 1
+            continue
         keep_a = len(a) > 3 or (len(c) <= 3 and ((a[2] >= c[2]) == (a[1] == 'H')))
         del P[q + 1 if keep_a else q]
         q = max(q - 1, 0)
     return P
 
 
-def analyze(daily, long_daily=None, pins=None):
+def analyze(daily, long_daily=None, pins=None, _pm=0):
     """daily: 화면용 일봉(2년), long_daily: 주봉 계산용 장기 일봉(2000~, 없으면 daily).
     장기 자료가 있으면 주봉으로 인터미디에이트·프라이머리·사이클을 한 줄기로 세고, 그 경계를 일봉(마이너·마이뉴트)의
     경계로 강제(상위 경계 = 하위 경계), 마이너 라벨은 주봉 인터미디에이트 안에서 다시 붙임. 없으면 일봉 3등급.
@@ -1767,7 +1774,7 @@ def analyze(daily, long_daily=None, pins=None):
                 enforce(out[lo], out[DAILY_DEG[0]])
         zz = zigzag(H, L, th * UNIT_K)                     # 다시 세기 단위 다리 = 마이너(1일~1주) 크기
         if pz:
-            zz = _pin_zz(zz, pz)
+            zz = _pin_zz(zz, pz, H, L, ins=_pm == 1)
         units = [{'s': a[0], 'e': b_[0], 'k': '', 'up': a[1] == 'L', 'pa': math.log(a[2]), 'pb': math.log(b_[2]), 'ca': math.log(C[a[0]]), 'cb': math.log(C[b_[0]]),
                   'm': 1, 'live': j == len(zz) - 2} for j, (a, b_) in enumerate(zip(zz, zz[1:]))]
         if units:
@@ -1817,4 +1824,9 @@ def analyze(daily, long_daily=None, pins=None):
             disp = lambda r: ((r[6] if r[1] in '5CE' else f"{r[6]}-{r[1]}") if len(r) > 6 else r[1])
             st.append([g, d_, 1 if any(disp(r) == lab for r in rows) else 2 if rows else 0])
         ew['pin'] = st
+        if not any(x[2] for x in st):                        # 하나도 적용 못 함: 사이 극점을 넣어 다시 → 그래도 안 되면 고정점 없이 센 결과
+            if _pm == 0:
+                return analyze(daily, long_daily, pins, 1)
+            ew = analyze(daily, long_daily)
+            ew['pin'] = st
     return ew

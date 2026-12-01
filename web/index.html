@@ -715,6 +715,12 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
+    const MB=window.__mv&&ser===csA&&window.__mv.bar();
+    if(MB){const bx=document.createElement('div');bx.style.cssText='position:absolute;left:4px;top:4px;max-width:calc(100% - 90px);z-index:5;pointer-events:auto;font:12px/1.5 system-ui;color:#e0f7fa;background:rgba(15,17,21,.92);border:1px solid #4dd0e1;border-radius:6px;padding:3px 8px';
+      bx.innerHTML=MB.html;bx.querySelectorAll('button').forEach(b=>{b.style.cssText='margin-left:6px;font:600 12px system-ui;padding:2px 10px;border-radius:4px;border:1px solid #4dd0e1;background:'+(b.dataset.a==='save'?'#00838f':'#1b1f27')+';color:#fff';
+        b.onclick=e=>{e.stopPropagation();MB.act(b.dataset.a)}});lay.appendChild(bx);
+      const t=MB.to&&snapT(MB.to),x=t?ch.timeScale().timeToCoordinate(t):null;
+      if(x!=null&&x>=0&&x<=W){const vl=document.createElement('div');vl.style.cssText=`position:absolute;left:${x}px;top:0;bottom:0;border-left:2px dashed #4dd0e1`;lay.appendChild(vl)}}
     if(window.__mv&&ser===csA)for(const [t0,tx] of window.__mv.lines()){const t=snapT(t0),x=t?ch.timeScale().timeToCoordinate(t):null;   // 저장했지만 아직 빌드에 반영 안 된 고정점
       if(x==null||x<0||x>W)continue;const vl=document.createElement('div');vl.style.cssText=`position:absolute;left:${x}px;top:0;bottom:0;border-left:2px dotted rgba(255,183,77,.9)`;lay.appendChild(vl);
       const tg=document.createElement('div');tg.style.cssText=`position:absolute;left:${Math.min(W-120,x+4)}px;top:22px;font:600 11px system-ui;color:#ffb74d;background:rgba(15,17,21,.85);padding:0 4px;border-radius:3px`;tg.textContent=tx;lay.appendChild(tg)}
@@ -812,7 +818,7 @@ window.__ewhFill();
    else{
      if(window.__ewCut)h.push('<span class="y">파동 시점 슬라이더를 오늘(맨 오른쪽)로 옮긴 뒤 고를 수 있습니다.</span>');
      else if(!st.sel)h.push('옮길 파동 글자(끝점)를 누르세요. 진행 중 파동은 끝점이 없어 옮길 수 없습니다.');
-     else if(!st.to)h.push(`<b style="color:${DEGC[st.sel.deg]}">${st.sel.deg} ${st.sel.lab}</b> (${st.sel.e}) 선택 — 차트에서 새 끝 날을 누르세요 (가능 범위 ${st.lo.slice(5)} ~ ${st.hi.slice(5)}, 앞·뒤 같은 등급 꺾임점 사이)
+     else if(!st.to)h.push(`<b style="color:${DEGC[st.sel.deg]}">${st.sel.deg} ${st.sel.lab}</b> (${st.sel.e}) 선택 — 차트에서 새 끝 날을 누르세요 (그 파동 시작 ${st.lo.slice(5)} 뒤 ~ 오늘 전)
        ${(st.desired||[]).some(p=>p[0]===st.sel.deg&&p[1]===st.sel.e)?' <button class="tab" id="mvRel">고정 해제</button>':''} <button class="tab" id="mvCan">취소</button>`);
      else h.push(`<b style="color:${DEGC[st.sel.deg]}">${st.sel.deg} ${st.sel.lab}</b> 끝: ${st.sel.e} → <b>${st.to}</b> 로 고정하고 저장할까요? 그 뒤 파동은 다음 빌드에서 같은 규칙으로 다시 셉니다.
        <button class="tab on" id="mvSave" ${st.busy?'disabled':''}>저장</button> <button class="tab" id="mvCan">취소</button>`);
@@ -846,13 +852,17 @@ window.__ewhFill();
    toggle(){st.on=!st.on;st.sel=st.to=null;st.msg='';if(st.on&&st.desired==null)load();drawDegSel();refresh()},
    panel,
    pick(m){if(window.__ewCut)return;const R=rowsOf(m.deg).filter(r=>!(r[5]===2));const k=R.findIndex(r=>r[0]===m.e&&!r[2]);
-     st.sel=m;st.to=null;st.lo=k>=0?R[k][3]:firstT;st.hi=k>=0&&R[k+1]?(R[k+1][2]?bars[bars.length-1].time:R[k+1][0]):bars[bars.length-1].time;st.msg='';refresh()},
+     st.sel=m;st.to=null;st.lo=k>=0?R[k][3]:firstT;st.hi=bars[bars.length-1].time;st.msg='';refresh()},   // 범위 = 그 파동 시작 ~ 오늘(뒤 꺾임점을 넘어가도 됨 — 그 뒤는 다시 셈)
    mark(m){const b=BUILT.find(([g,d])=>g===m.deg&&d===m.e);return b?`<span title="${SN[b[2]]}" style="font-size:.8em"> 📌${b[2]===1?'':b[2]===2?'△':'✕'}</span>`:''},
    lines(){return pend().map(p=>[p[1],`📌 ${p[0]} ${p[2]} 대기`])}};
  chA.subscribeClick(p=>{if(!st.on||!st.sel||p.logical==null)return;const t=bars[Math.max(0,Math.min(bars.length-1,Math.round(p.logical)))].time;
    if(t===st.sel.e){st.msg='같은 날입니다.';return panel()}
-   if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} ~ ${st.hi.slice(5)} 사이).`;return panel()}
-   st.to=t;st.msg='';panel()});}
+   if(t<=st.lo||t>=st.hi){st.msg=`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;return refresh()}
+   st.to=t;st.msg='';refresh()});
+ // 차트 위 안내 막대(폰에서 위 패널이 화면 밖일 때도 보이게): 지금 단계·저장·취소 + 고른 날 미리보기 선
+ window.__mv.bar=()=>{if(!st.on)return null;const tx=window.__ewCut?'슬라이더를 오늘로 옮기세요':!st.sel?'옮길 파동 글자를 누르세요':!st.to?`${st.sel.deg} ${st.sel.lab} → 새 끝 날을 누르세요`:`${st.sel.deg} ${st.sel.lab}: ${st.sel.e.slice(5)} → ${st.to.slice(5)}`;
+   return{html:`<b>${tx}</b>${st.msg?`<br><small>${st.msg}</small>`:''}${st.sel?` ${st.to?`<button data-a="save" ${st.busy?'disabled':''}>저장</button>`:''} <button data-a="can">취소</button>`:''}`,to:st.to,
+     act:a=>{if(a==='can'){st.sel=st.to=null;st.msg='';refresh()}if(a==='save')document.getElementById('mvSave')?.click()}}};}
 drawDegSel();
 // ---------- 현재 상황·대응 방향 요약 (매 빌드 데이터로 자동 갱신, 종목 예외 없이 규칙으로만) ----------
 function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'ABCDEX'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
