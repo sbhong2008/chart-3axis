@@ -205,8 +205,27 @@ def to_bars(df):
 
 
 # ---------- 종목 목록 ----------
+def prev_items(pre):
+    """배포된 직전 universe.json 의 항목(id 앞머리 pre) — 자료원 목록이 막힐 때 대체"""
+    req = urllib.request.Request(SITE_URL + 'data/universe.json', headers={'User-Agent': 'Mozilla/5.0'})
+    return [x for x in json.loads(urllib.request.urlopen(req, timeout=60).read())['items'] if x['id'].startswith(pre)]
+
+
 def kr_universe():
-    d = fdr.StockListing('KRX-DESC')
+    d = None
+    for i in range(3):
+        try:
+            d = fdr.StockListing('KRX-DESC')
+            break
+        except Exception as e:
+            log(f'국내 목록(KRX-DESC) 실패 {i + 1}/3', e)
+            time.sleep(20 * (i + 1))
+    if d is None:                                            # 12/2: FDR KRX 목록 404 → 배포된 직전 목록(종목·시장·섹터·시가총액)으로 대체
+        out = [{'id': x['id'], 'n': x['n'], 'm': x['m'], 's': x['s'], 'ind': x.get('ind', ''), 'mc': x.get('mc', 0)} for x in prev_items('KR:')]
+        log(f'국내 목록 = 배포된 직전 목록 {len(out)}개로 대체(신규 상장 미반영)')
+        if not out:
+            raise RuntimeError('국내 목록 없음')
+        return out
     d = d[d['Market'].isin(['KOSPI', 'KOSDAQ', 'KOSDAQ GLOBAL'])]
     d = d[(d['Code'].str[-1] == '0') & ~d['Name'].str.contains('스팩')]  # 보통주, 스팩 제외
     try:
