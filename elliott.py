@@ -813,6 +813,7 @@ TAIL_RETR = (.236, .382)       # 새 반대 방향 파동 = 직전 파동 38.2% 
 TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(계산 속도)
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
 TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이뉴트 = 하루 미만 → 일봉에선 안 셈): 끝난 마이너 파동 하한 1거래일
+TAIL_CORR_END = True           # 진행 중 상위 조정 안 하위 A·B·C(C 5다리↑) 뒤 새 1파 인정 → 상위 조정도 끝(사용자 12/5)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
@@ -1223,6 +1224,22 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                     g2 = _merge(rest, [len(rest)])[0]
                     g2['k'] = {'1': '2', '3': '4', '5': 'A'}[gL['k']]
                     inter = inter[:-1] + [g1, g2]
+        gL = inter[-1]
+        if TAIL_CORR_END and gL['live'] and (gL['k'] in 'AC24') != bear and not any(gL['s'] < b for b, g_, _ in pins if g_ == '인터미디에이트'):
+            # 진행 중 상위 조정 안 하위 A·B·C 가 끝나고(C = 5개 이상 다리, 지그재그 5-3-5) 새 1파가 합리적으로 시작됐으면(C 의 38.2%↑ 되돌림 또는
+            # C 안 마지막 되돌림 극점을 종가로 넘음 — _parse_tail 새 파동 인정 조건) = 상위 조정도 거기서 끝(중첩 원칙, 사용자 12/5 두산에너빌리티 11/25)
+            kuL = [dict(u, k='') for u in units if u['s'] >= gL['s']]
+            if len(kuL) >= 6 and not kuL[0]['up']:
+                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True)
+                if sp and len(sp) >= 4 and [x[2] for x in sp[-4:]] == list('ABC1') and sp[-2][1] - sp[-2][0] >= 5:
+                    e5 = kuL[sp[-2][1] - 1]['e']
+                    pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
+                    g1 = _merge(pre, [len(pre)])[0]
+                    g1.update(k=gL['k'], live=False)
+                    rest = [u for u in U if u['s'] >= e5]
+                    g2 = _merge(rest, [len(rest)])[0]
+                    g2['k'] = {'A': 'B', 'C': '1', '2': '3', '4': '5'}[gL['k']]
+                    inter = inter[:-1] + [g1, g2]
         def _sub(g, mb, pdeg=None):                          # 파동 g 안을 같은 규칙으로 한 묶음(1~5 또는 A·B·C)만 다시 셈 — 못 나누면 같은 파동(dup)
             ku = [dict(u, k='') for u in units if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
             mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
@@ -1248,6 +1265,13 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
             ex = []
             for g in inter:
                 sb = _sub(g, TAIL_INT_FLOOR[2], '인터미디에이트')
+                if TAIL_CORR_END and len(sb) >= 2 and sb[-1]['live'] and not sb[-1].get('dup') and not sb[-2].get('dup') \
+                        and sb[-1]['e'] - sb[-1]['s'] < TAIL_INT_FLOOR[0] and sb[-2]['e'] - sb[-2]['s'] < TAIL_INT_FLOOR[0] and sb[-1]['sz'] < TAIL_RETR[1] * sb[-2]['sz'] \
+                        and not any(sb[-1]['s'] == b for b, g_, _ in pins if g_ == '인터미디에이트'):
+                    # 막 시작한 짧은 인터미디에이트(3주 미만) 뒤 새 진행 파동도 3주 미만·38.2% 미만 되돌림 = 아직 앞 파동 안 마이너 되돌림 → 앞 파동이 진행 중(12/5)
+                    a_, z_ = sb[-2], sb[-1]
+                    sb = sb[:-2] + [dict(a_, e=z_['e'], pb=z_['pb'], cb=z_.get('cb', z_['pb']), sz=abs(z_['pb'] - a_['pa']), m=a_.get('m', 1) + z_.get('m', 1),
+                                         live=True, px=(max if a_['up'] else min)(a_['pb'], z_.get('px', z_['pb'])))]
                 ex += [dict(c, dup=0) if c.get('dup') else c for c in sb]
             inter = ex
         for g in inter:
