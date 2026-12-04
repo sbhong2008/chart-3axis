@@ -341,11 +341,20 @@ function secRows(mk){const secs={};U.filter(it=>it.id.startsWith(mk+':')&&it.m!=
 function rankAt(rows,j){const v=rows.filter(r=>r.si&&r.si.sah&&r.si.sah[j]!=null).sort((a,b)=>b.si.sah[j]-a.si.sah[j]);const m={};v.forEach((r,i)=>m[r.s]=i+1);return m}
 function rkCell(now,past){if(past==null)return'<td class="rk muted">-</td>';const d=past-now;
   return`<td class="rk" title="그때 ${past}위 → 지금 ${now}위">${past}<small class="${d>0?'up':d<0?'dn':'muted'}${Math.abs(d)>=5?' big':''}">${d>0?'▲'+d:d<0?'▼'+(-d):'–'}</small></td>`}
-function drawSecTable(mk){const t=document.getElementById('h'+mk);const rows=secRows(mk);
+// 섹터 표 정렬: 어제·1주·1달 머리글 누르면 그때 순위 순 → 다시 누르면 이동(▲ 큰 순) → 다시 누르면 기본(지금 순위)
+const SECSORT={};
+function drawSecTable(mk){const t=document.getElementById('h'+mk);let rows=secRows(mk);
   const RK=[0,1,2].map(j=>rankAt(rows,j)),NOW={};rows.filter(r=>r.si).forEach((r,i)=>NOW[r.s]=i+1);
-  t.innerHTML='<thead><tr><th>섹터</th><th title="섹터지수 부호ADX 순">순위</th><th title="1거래일 전 순위 · 지금까지 이동">어제</th><th title="5거래일 전 순위 · 지금까지 이동">1주</th><th title="20거래일 전 순위 · 지금까지 이동">1달</th><th>상태</th><th>20일</th><th>상승·횡보·하락 비율</th><th>종목</th></tr></thead><tbody>'+
+  const ss=SECSORT[mk];
+  if(ss){const m=RK[ss.j],key=r=>{const p=m[r.s],n=NOW[r.s];if(p==null||n==null)return null;return ss.mv?n-p:p};
+    rows=[...rows].sort((a,b)=>{const x=key(a),y=key(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return x-y||(NOW[a.s]??99)-(NOW[b.s]??99)})}
+  const ar=j=>ss&&ss.j===j?` <span class="up">${ss.mv?'▲순':'↑'}</span>`:'';
+  const TH=[['어제','1거래일'],['1주','5거래일'],['1달','20거래일']].map(([n,d],j)=>`<th data-j="${j}" style="cursor:pointer" title="${d} 전 순위 · 지금까지 이동 — 누르면 그때 순위 순 → 이동 큰 순 → 기본">${n}${ar(j)}</th>`).join('');
+  t.innerHTML='<thead><tr><th>섹터</th><th data-j="-1" style="cursor:pointer" title="섹터지수 부호ADX 순 — 누르면 기본 정렬">순위</th>'+TH+'<th>상태</th><th>20일</th><th>상승·횡보·하락 비율</th><th>종목</th></tr></thead><tbody>'+
    rows.map(r=>`<tr data-s="${r.s}"><td>${r.s}</td><td class="rk"><b>${NOW[r.s]??'-'}</b></td>${RK.map(m=>NOW[r.s]?rkCell(NOW[r.s],m[r.s]):'<td class="rk muted">-</td>').join('')}<td>${r.si?stBadge(r.si):'-'}</td><td>${r.si?pc(r.si.r20):'-'}</td>
     <td><div class="bb" title="상승 ${r.up.toFixed(0)}% · 하락 ${r.dn.toFixed(0)}%"><i style="width:${r.up}%;background:#26c88c"></i><i style="width:${100-r.up-r.dn}%;background:#555c68"></i><i style="width:${r.dn}%;background:#ff5252"></i></div></td><td>${r.n}</td></tr>`).join('')+'</tbody>';
+  t.querySelectorAll('thead th[data-j]').forEach(th=>th.onclick=()=>{const j=+th.dataset.j,c=SECSORT[mk];
+    SECSORT[mk]=j<0?null:!c||c.j!==j?{j,mv:false}:!c.mv?{j,mv:true}:null;drawSecTable(mk)});
   t.querySelectorAll('tbody tr[data-s]').forEach(tr=>tr.onclick=()=>{const nx=tr.nextElementSibling;
     if(nx&&nx.classList.contains('det')){nx.remove();return}
     const s=tr.dataset.s,si=U.find(it=>it.id.startsWith('SEC:'+mk)&&it.s===s);const d=document.createElement('tr');d.className='det';
