@@ -1224,6 +1224,38 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                     g2 = _merge(rest, [len(rest)])[0]
                     g2['k'] = {'1': '2', '3': '4', '5': 'A'}[gL['k']]
                     inter = inter[:-1] + [g1, g2]
+                elif TAIL_CORR_END and sp:
+                    # 하위 1~5 뒤 A·B·C 까지 끝나고 새 1파(뒤는 숫자만)가 인정됐으면 = 상위 충격 5파 끝 → 하위 A·B·C = 상위 조정, 새 1파 = 다음 상위 파동
+                    # (사용자 12/5 전력기기 섹터: KBI메탈 등 −50% A·B·C 뒤 반등을 상위 (5) 안 '3' 으로 세던 것)
+                    ls = ''.join(x[2] for x in sp)
+                    q = ls.rfind('12345ABC1')
+                    if q >= 0 and ls[q + 9:].isdigit() or (q >= 0 and q + 9 == len(ls)):
+                        e5 = kuL[sp[q + 4][1] - 1]['e']
+                        eC = kuL[sp[q + 7][1] - 1]['e']
+                        pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
+                        cor = [u for u in U if e5 <= u['s'] and u['e'] <= eC]
+                        rest = [u for u in U if u['s'] >= eC]
+                        g1 = _merge(pre, [len(pre)])[0]
+                        g1.update(k=gL['k'], live=False)
+                        lowC = min(u['pb'] for u in cor if not u['up'])
+                        ok = {'1': lowC > gL['pa'], '3': len(inter) < 3 or inter[-3]['k'] != '1' or lowC > inter[-3]['pb'],
+                              '5': abs(math.exp(g1['pb']) - math.exp(lowC)) >= TAIL_RETR[1] * abs(math.exp(g1['pb']) - math.exp(g1['pa']))}[gL['k']]
+                        if ok and pre and cor and rest:
+                            if gL['k'] == '5':                   # 상위 조정 = A·B·C 각각
+                                gs = []
+                                for t in range(3):
+                                    i2, j2, k2 = sp[q + 5 + t]
+                                    seg = [u for u in U if kuL[i2]['s'] <= u['s'] and u['e'] <= kuL[j2 - 1]['e']]
+                                    x = _merge(seg, [len(seg)])[0]
+                                    x.update(k=k2, live=False)
+                                    gs.append(x)
+                            else:                                # 상위 2·4파 한 개(안 = 하위 A·B·C)
+                                x = _merge(cor, [len(cor)])[0]
+                                x.update(k={'1': '2', '3': '4'}[gL['k']], live=False)
+                                gs = [x]
+                            g2 = _merge(rest, [len(rest)])[0]
+                            g2['k'] = {'1': '3', '3': '5', '5': '1'}[gL['k']]
+                            inter = inter[:-1] + [g1] + gs + [g2]
         gL = inter[-1]
         if TAIL_CORR_END and gL['live'] and (gL['k'] in 'AC24') != bear and not any(gL['s'] < b for b, g_, _ in pins if g_ == '인터미디에이트'):
             # 진행 중 상위 조정 안 하위 A·B·C 가 끝나고(C = 5개 이상 다리, 지그재그 5-3-5) 새 1파가 합리적으로 시작됐으면(C 의 38.2%↑ 되돌림 또는
