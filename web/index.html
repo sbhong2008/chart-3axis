@@ -114,6 +114,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
     <span><i class="sw" style="background:#ffa726"></i>BB 선 주황 = 스퀴즈</span>
     <span><i class="sw" style="background:rgb(38,200,140)"></i><i class="sw" style="background:rgb(255,82,82)"></i>거래량 양봉/음봉 (진할수록 평균 대비 큼)</span>
     <span>▲★3/▲2 상승 돌파 · ▲투매 = 하단 이탈+거래량(역발상 매수) · ▼꺾임 = 과열 추세 꺾임 · ▼경고 = 고점 다이버전스 · ■분산 = 고점 대량 매도 · ■매집 = 저점 대량 매수</span>
+    <span>차트패턴(검증 대상, 자동 탐지): ABCD·하모닉(가틀리·뱃·버터플라이·크랩)·사이퍼·쓰리 드라이브·헤드앤숄더(↑ = 역)·삼각형 — 연두(상승)·분홍(하락) 점선 = 최근 3개 꼭지, 신호 = 패턴을 알 수 있는 첫날(꼭지 확정·목선·변 이탈), 끝 글자 ✓ 엘리엇 파동 끝과 일치 · △ 부분(한 파동 되돌림 자리) · ✕ 불일치</span>
     <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
     <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · '→ x 진행' = 현재 파동): <span id="degsel"></span></span>
     <span>조짐(오닐): <i class="sw" style="background:#ffd600"></i>노랑·■처닝 = 상승 고점권에서 1~3일 거래량 증가인데 가격 제자리(−1~+0.5%) · <i class="sw" style="background:#ff9800"></i>주황 = 분산일(0.2%↓ 하락 + 전일보다 거래 많음, 처닝 중이면 진주황) · <i class="sw" style="background:#ff1744"></i>빨강·▼대분산 = 처닝 뒤 10일 안 장중 신고가인데 전일보다 낮게 마감(대규모 분산) · ■분산일5 = 4주 안 분산일 5회 · 헤더 '분산일 n/4주' 3회↑ 노랑(보유 재평가) · ●과열 = 20일 +20% 급등 뒤 3배 거래 클라이맥스 · ▼공매 = 공매도 비중 급증(40일 평균+2σ·1.25배↑, 미국 FINRA·국내 KRX, 최근 6개월)</span>
@@ -228,6 +229,7 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   el.innerHTML=`${DEG_ALL.map(d=>`<button class="tab ${on.has(d)?'on':''}" data-deg="${d}" title="${d} 파동 라벨·선 ${on.has(d)?'숨기기':'보기'}" style="border-color:${DEGC0[d]};${on.has(d)?'':'opacity:.55'}"><b style="color:${DEGC0[d]}">●</b>${d} <small>${DX[d]}</small></button>`).join(' ')}
     <button class="tab ${ewOpt('ewLineOff')?'':'on'}" id="ewLine" title="켠 등급의 파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLineOff')?'연결':'끄기'}</button>
     <button class="tab ${patOn()?'on':''}" id="patBtn" title="오닐 바닥 패턴·피벗·매수 구간·손절선·50·200일선">패턴 ${patOn()?'숨기기':'보기'}</button>
+    <button class="tab ${cpOn()?'on':''}" id="cpBtn" title="차트 패턴(ABCD·하모닉·사이퍼·쓰리 드라이브·헤드 앤 숄더·삼각형) 자동 탐지 — 최근 3개 선·꼭지 표시, 신호 글자 ✓ = 엘리엇 파동 끝과 일치 · △ 부분 · ✕ 불일치">차트패턴 ${cpOn()?'숨기기':'보기'}</button>
     ${CUR&&!CUR.id.startsWith('SEC:')?`<button class="tab ${window.__mv?.on?'on':''}" id="mvBtn" title="파동 끝점을 다른 날로 옮겨 고정 — 그 뒤 파동은 같은 규칙으로 다시 셈(다음 빌드에 반영, 모든 기기 공유)">파동 옮기기${window.__mv?.on?' 끝':''}</button>`:''}
     <span id="ewhSlot"></span>
     <div id="mvPanel" style="display:none;margin-top:6px;padding:6px 8px;border:1px solid #4dd0e1;border-radius:6px;font-size:13px;line-height:1.6"></div>
@@ -238,8 +240,10 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
     localStorage.setItem('ewDeg',DEG_ALL.filter(x=>o.has(x)).join(','));drawDegSel();window.__applyWaves&&window.__applyWaves()});
   document.getElementById('ewLine').onclick=t('ewLineOff');
   document.getElementById('patBtn').onclick=()=>{localStorage.setItem('patOff',patOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};
+  document.getElementById('cpBtn').onclick=()=>{localStorage.setItem('cpOff',cpOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   window.__ewhFill&&window.__ewhFill();}
 const patOn=()=>localStorage.getItem('patOff')!=='1';
+const cpOn=()=>localStorage.getItem('cpOff')!=='1';
 const pathOf=it=>`${DATA}p/${it.f}.json`;
 const RG_COL={'응축':'#c99a00','횡보':'#555c68','추세시작↑':'#2e9d63','강한추세↑':'#00c46a','추세시작↓':'#b85454','강한추세↓':'#e53935'};
 const rgBadge=r=>`<span class="badge" style="background:${RG_COL[r]||'#333'}33;color:${RG_COL[r]||'#ccc'}">${r}</span>`;
@@ -423,6 +427,10 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
     <h3 class="og">ETF <small>${etf.length}개 · RS = ETF끼리 백분위</small></h3>${etf.length?tbl(etf.filter(it=>it.pk||it.osl||(it.rs||0)>=70),SK):`<div class="muted">${mk==='KR'?'국내 ETF는 수집 목록에 없음':'ETF 자료 없음'}</div>`}
     <h3 class="og">종목 <small>${st.length}개 중 · 파동 ✓ = 라벨·시작일 3영업일 유지(확정), △ = 확정 전</small></h3>${perf}${G.map(([g,t,d,l])=>`<h3 class="og" style="font-size:13px">${t} <small>${l.length}개 · ${d}</small></h3>${chgTxt(g)}${tbl(l,SK)}`).join('')}`;
   el.querySelectorAll('.osw .tab').forEach(b=>b.onclick=()=>{OMK=b.dataset.m;localStorage.setItem('omk',OMK);drawOneil()});}
+const CPK=['ABCD','가틀리','뱃','버터플라이','크랩','사이퍼','쓰리드라이브','헤드앤숄더','삼각형'].flatMap(k=>[k+'↑',k+'↓']);
+// 차트 패턴 × 엘리엇 비교 성과(빌드가 그날 기록을 쌓음 — 과거 엘리엇은 다시 센 것이라 앞으로 쌓아 검증)
+const cpxTbl=mk=>{const X=VAL?.cpx?.[mk]||{},ks=['↑일치','↑부분','↑불일치','↓일치','↓부분','↓불일치'].filter(k=>X[k]);
+  return`<div class="grp">${mk==='KR'?'국내':'미국'} — 차트 패턴 × 엘리엇 비교 <small class="muted">(신호 방향 수익, 오늘부터 쌓임)</small></div>`+(ks.length?`<div class="tw" style="max-height:none;margin-bottom:10px"><table class="vt"><thead><tr><th>구분</th><th>5일 표본</th><th>5일 평균</th><th>20일 표본</th><th>20일 평균</th><th>20일 적중</th></tr></thead><tbody>${ks.map(k=>{const x=X[k];return`<tr><td>${k[0]==='↑'?'상승':'하락'} 패턴 · 엘리엇 ${k.slice(1)}</td><td>${x.n5}</td><td>${x.f5!=null?pc(x.f5):'-'}</td><td>${x.n20}</td><td>${x.f20!=null?pc(x.f20):'-'}</td><td>${x.h20!=null?x.h20+'%':'-'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="muted" style="margin-bottom:10px">기록 쌓는 중 (5거래일 뒤부터 표시)</div>')};
 async function drawVal(){const el=document.getElementById('vbody');
   if(!VAL){try{VAL=await (await fetch(DATA+'validation.json',{cache:'no-cache'})).json()}catch(e){el.textContent='검증 데이터 없음: '+e;return}}
   const v=VAL,q=v.quality||{};
@@ -440,7 +448,7 @@ async function drawVal(){const el=document.getElementById('vbody');
     <div class="desc">매일 빌드 때 전 종목 2년치로 다시 계산합니다. <b>초과</b> = 신호 방향으로 본 20일 평균 수익 − 기준(아무 날이나 보유), <b>적중차</b> = 신호 방향 적중률 − 기준의 같은 방향 확률.
       <b>판정</b>: 앞·뒤 절반 모두 초과 +0.5%p 이상·적중차 +2%p 이상(각 표본 100 이상)이면 <span class="ok">유효</span>, 둘 다 반대면 <span class="ng">역효과</span>, 그 외 <span class="wk">약함</span>.
       차트·목록의 신호 색이 이 판정을 따라 자동으로 바뀝니다. 주의: 연속된 날의 신호는 서로 독립이 아니어서 실제 신뢰도는 표본 수보다 낮습니다.</div>
-    ${['KR','US'].map(mk=>`<div class="grp">${mk==='KR'?'국내':'미국'} — 신호별</div>${tbl(mk,'sig',['★3↑','2↑','투매','매집','꺾임','분산','경고','처닝','대분산','분산일5','과열','공매↑'])}<div class="grp">${mk==='KR'?'국내':'미국'} — 국면별</div>${tbl(mk,'rg',['강세','횡보','약세'])}`).join('')}`;}
+    ${['KR','US'].map(mk=>`<div class="grp">${mk==='KR'?'국내':'미국'} — 신호별</div>${tbl(mk,'sig',['★3↑','2↑','투매','매집','꺾임','분산','경고','처닝','대분산','분산일5','과열','공매↑','바닥돌파','50일↓','반등실패','최후고점',...CPK])}${cpxTbl(mk)}<div class="grp">${mk==='KR'?'국내':'미국'} — 국면별</div>${tbl(mk,'rg',['강세','횡보','약세'])}`).join('')}`;}
 
 // ---------- 차트 (선택 종목) ----------
 function render(bars,ew,J){drawDegSel();
@@ -526,7 +534,11 @@ markers.sort((a,b)=>a.time<b.time?-1:1);
  const OSTY={'바닥돌파':['belowBar','arrowUp','#26c6da','◆바닥돌파'],'50일↓':['aboveBar','arrowDown','#ff7043','50일↓'],'반등실패':['aboveBar','arrowDown','#ef5350','반등실패'],'최후고점':['aboveBar','circle','#ff4081','⚡최후고점']};
  for(const [t,k] of (J?.os||[])){const y=OSTY[k];if(y&&tset.has(t))markers.push({time:t,position:y[0],shape:y[1],color:y[2],text:y[3],key:k})}
  for(const [t,k] of (J?.ms||[])){if(!tset.has(t))continue;if(k==='확인일')markers.push({time:t,position:'belowBar',shape:'arrowUp',color:'#00e676',text:'반등 확인일',key:'ms확인일'});
-   else if(k==='조정')markers.push({time:t,position:'aboveBar',shape:'square',color:'#ff5252',text:'시장 조정',key:'ms조정'})}}
+   else if(k==='조정')markers.push({time:t,position:'aboveBar',shape:'square',color:'#ff5252',text:'시장 조정',key:'ms조정'})}
+ // 차트 패턴(cpat.py, 빌드 계산): 신호 날 = 패턴을 알 수 있는 첫날, 글자 끝 ✓ 엘리엇 파동 끝과 일치 · △ 부분 · ✕ 불일치 — '차트패턴' 버튼으로 켜고 끔
+ for(const x of (J?.cp||[])){if(!tset.has(x.d))continue;const kk=x.k+(x.up?'↑':'↓');
+   markers.push({time:x.d,position:x.up?'belowBar':'aboveBar',shape:x.up?'arrowUp':'arrowDown',color:x.up?'#81c784':'#ef9a9a',text:kk+({일치:'✓',부분:'△'}[x.ew]||'✕'),key:kk,cp:1})}}
+const mvis=()=>markers.filter(m=>!m.cp||cpOn());
 markers.forEach(m=>{const v=SIGV[m.key];if(!v||v==='유효')return;m.color=v==='약함'?m.color+'99':'#6b7280';if(v==='역효과')m.text+='✕';});
 
 const fmt=i=>`${bars[i].time}  종가 ${fmtP(C[i])}  BB폭 ${bw[i]!=null?(bw[i]*100).toFixed(1)+'%':'-'}${sq[i]?'(스퀴즈)':''}  ADX ${adx[i]?.toFixed(1)??'-'} (+DI ${pdi[i]?.toFixed(1)??'-'} / −DI ${mdi[i]?.toFixed(1)??'-'})  거래량 ${vr[i]?.toFixed(2)??'-'}배${bigd[i]?'(대규모 분산)':churn[i]?'(처닝)':''}  점수 ${score[i]??'-'}  [${regimeName(i)}]  분산일 ${ddn[i]}/4주${dday[i]?'(오늘)':''}${srs[i]!=null?`  공매도 ${srs[i]}%`:''}`;
@@ -707,9 +719,9 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
   function paint(){lay.innerHTML='';const W=lay.clientWidth-((ch.priceScale('right').width&&ch.priceScale('right').width())||70);
     const vr=ch.timeScale().getVisibleLogicalRange();const px=vr?W/Math.max(1,vr.to-vr.from):10;   // 봉 1개당 화면 폭
     const showMinute=px>=3.5,showSig=px>=2;                                                      // 축소하면 작은 파동·신호 글자 숨김(모양은 남음)
-    const shapes=new Map();for(const m of markers){const k=m.time+'|'+m.position;shapes.set(k,(shapes.get(k)||0)+1)}
+    const shapes=new Map();for(const m of mvis()){const k=m.time+'|'+m.position;shapes.set(k,(shapes.get(k)||0)+1)}
     const groups=[];
-    if(showSig){const sg=new Map();for(const m of markers){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
+    if(showSig){const sg=new Map();for(const m of mvis()){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
       const g=sg.get(k);if(!g.rows.some(r=>r.text===m.text))g.rows.push({text:m.text,col:m.color})}groups.push(...sg.values())}
     for(const g of waveGroups()){const rows=g.rows.filter(r=>showMinute||r.deg!=='마이뉴트');if(!rows.length)continue;
       groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:rows.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m}))})}
@@ -746,6 +758,12 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
           el.innerHTML=`${PT.k} ${PT.wk}주 −${PT.dp}% · ${PT.stg}번째 바닥<br><span style="color:#e0f7fa">피벗 ${fmtP(PT.pv)} · ${PT.st}${PT.gap!=null?` (${PT.gap}% 남음)`:''}</span>`;
           lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;
           items.push({el,pri:1.5,left:Math.max(0,Math.min(W-w,cx-w/2)),top:y1-h-6,w,h,up:true})}}}
+    if(cpOn()&&ser===csA)for(const x of cpLast()){const nm=CPN[x.k]||[];
+      x.pts.forEach(([t,v],q)=>{const lab=nm[q];if(!lab)return;const tt=snapT(t);if(!tt)return;const xx=ch.timeScale().timeToCoordinate(tt),yy=ser.priceToCoordinate(v);if(xx==null||yy==null||xx<0||xx>W)return;
+        const nb=[x.pts[q-1],x.pts[q+1]].filter(Boolean).map(p=>p[1]),hiP=nb.every(u=>v>=u);
+        const el=document.createElement('div');el.style.cssText=`position:absolute;font:600 11px/1.2 system-ui,sans-serif;color:${x.up?'#81c784':'#ef9a9a'};background:rgba(15,17,21,.7);border-radius:3px;padding:0 2px;white-space:nowrap`;
+        el.textContent=lab+(q===x.pts.length-1?` ${x.k}`:'');lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight;
+        items.push({el,pri:2.5,left:Math.max(0,Math.min(W-w,xx-w/2)),top:hiP?yy-h-4:yy+4,w,h,up:hiP})})}
     // 자리 잡기: 큰 파동 → 신호 → 작은 파동 순. 겹치면 위(아래)로 밀고, 낮은 순위는 두 번 넘게 밀려야 하면 그리지 않음
     const placed=[],H=lay.clientHeight;
     for(const it of items.sort((a,b)=>a.pri-b.pri||a.left-b.left)){let n=0,ok=true;
@@ -767,6 +785,17 @@ function patLines(){patSer.forEach(x=>chA.removeSeries(x));patSer=[];if(!patOn()
   const hl=(v,col,sty,ti)=>{const s_=chA.addLineSeries({color:col,lineWidth:1,lineStyle:sty,priceLineVisible:false,lastValueVisible:true,title:ti,crosshairMarkerVisible:false});
     s_.setData([{time:st,value:v},{time:t1,value:v}]);patSer.push(s_)};
   hl(P.pv,'#26c6da',2,'피벗');hl(P.pv*1.05,'rgba(38,198,218,.45)',1,'매수+5%');if(P.st!=='형성 중')hl(P.stop,'rgba(239,83,80,.7)',1,'손절')}   // 손절선은 돌파 뒤에만
+// 차트 패턴 선: 최근 3개 패턴의 꼭지를 잇는 점선 + 목선(헤드 앤 숄더)·두 변(삼각형)
+let cpSer=[];const CPN={ABCD:['A','B','C','D'],가틀리:['X','A','B','C','D'],뱃:['X','A','B','C','D'],버터플라이:['X','A','B','C','D'],크랩:['X','A','B','C','D'],사이퍼:['X','A','B','C','D'],
+  쓰리드라이브:['','D1','R1','D2','R2','D3'],헤드앤숄더:['','왼어깨','','머리','','오른어깨'],삼각형:['A','B','C','D','E']};
+const cpLast=()=>(J?.cp||[]).slice(-3);
+function cpLines(){cpSer.forEach(x=>chA.removeSeries(x));cpSer=[];if(!cpOn())return;
+  const put=(pts,col,sty,w)=>{const m=new Map();for(const [t,v] of pts){const tt=snapT(t);if(tt)m.set(tt,v)}const d=[...m].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,value])=>({time,value}));
+    if(d.length<2)return;const s_=chA.addLineSeries({color:col,lineWidth:w,lineStyle:sty,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});s_.setData(d);cpSer.push(s_)};
+  for(const x of cpLast()){const col=x.up?'rgba(129,199,132,.95)':'rgba(239,154,154,.95)';put(x.pts,col,2,2);
+    if(x.neck){const [[t0,v0],[t1,v1]]=x.neck,i0=dayIdx.get(snapT(t0)),i1=dayIdx.get(snapT(t1)),i2=dayIdx.get(snapT(x.d));   // 목선 = 두 목 꼭지를 지나 신호 날까지 연장
+      if(i0!=null&&i1!=null&&i2!=null&&i1>i0)put([[t0,v0],[t1,v1],[x.d,v1*Math.pow(v1/v0,(i2-i1)/(i1-i0))]],col,1,1)}
+    for(const ln of (x.lines||[]))put(ln,col,1,1)}}
 let ewLines=[];
 function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];if(ewOpt('ewLineOff'))return;const on=degOn();
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;const pts=new Map();
@@ -776,8 +805,8 @@ function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];if(ewOpt
     const big=DEG_BIG.includes(deg);
     const ln=chA.addLineSeries({color:DEGC[deg],lineWidth:big?3:2,lineStyle:deg==='마이뉴트'?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
     ln.setData(data);ewLines.push(ln);}}
-const applyWaves=()=>{const ms=markers.map(m=>({...m,text:''})).sort((a,b)=>a.time<b.time?-1:1);   // 표식은 모양만, 글자는 덮개 층(waveOverlay)이 겹침 없이 그림
-  patLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
+const applyWaves=()=>{const ms=mvis().map(m=>({...m,text:''})).sort((a,b)=>a.time<b.time?-1:1);   // 표식은 모양만, 글자는 덮개 층(waveOverlay)이 겹침 없이 그림
+  patLines();cpLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
 waveOverlay(chA,csA,'chartA');
 window.__applyWaves=applyWaves;
 // 파동 시점 되감기: 그날까지 자료만으로 센 파동 기록(data/eh/<f>.json, 지수·섹터지수·대장주 = 1년치 다시 세기, 그 밖 = 매일 쌓임) — 슬라이더로 넘겨 봄
@@ -1014,8 +1043,12 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
     now.push('오닐 묶음 '+[...it.grp].map(g=>{const x=it.gi?.[g];return `<b>${GN[g]}</b>${x?`(${x[3]?'기록 시작 전부터':x[0].slice(5)+' 편입'} · ${x[1]}영업일째${x[2]!=null?` · 편입 후 ${x[2]>=0?'+':''}${x[2]}%`:''})`:''}`}).join(', ')+(it.g3!=null&&it.g3!==it.grp?` <small>(3영업일 전: ${it.g3?[...it.g3].map(g=>GN[g]).join(', '):'없음'})</small>`:''))}
   if(isSEC&&it.ss){const z=it.ss;now.push(`섹터 RS <b>${it.rs??'-'}</b> · 소속 ${z.n}종목 중 바닥 형성 ${z.base}·돌파 ${z.brk}·실패 ${z.fail}·RS80↑ ${z.rs80}`);
     if(z.lead?.length)act.push('선도 '+z.lead.map(([lid,n,rs,pk])=>`<a class="lk" onclick="go('${lid}')">${n}</a>(RS ${rs}${pk?`·${pk[0]} ${pk[1]}`:''})`).join(', '))}
-  if(!isIX&&!isSEC&&mk){const evs=[['엘리엇',eBull],['오닐',!!(PT&&['형성 중','매수 구간'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')]];
-    const ok=evs.filter(x=>x[1]).length;act.push(`근거 <b>${'●'.repeat(ok)}${'○'.repeat(4-ok)}</b>${ok<4?` <small>(아님: ${evs.filter(x=>!x[1]).map(x=>x[0]).join('·')})</small>`:''}`)}
+  const CK=it.cpk;let cpB=false;
+  if(CK){const v=verdictOf(id,CK[0]),up=CK[0].endsWith('↑');cpB=up&&CK[2]==='일치'&&CK[5]!=='충돌'&&v!=='역효과';
+    now.push(`차트패턴 <b>${CK[0]}</b>(${CK[1].slice(5)}${v?` · 검증 ${v}`:''}) — 엘리엇 <span class="${CK[2]==='일치'?'g':CK[2]==='부분'?'y':'r'}">${CK[2]}</span>${CK[3]?`(${CK[3]} 끝)`:''}${CK[5]?` · 지금 흐름 <span class="${CK[5]==='일치'?'g':'r'}">${CK[5]}</span>`:''}`);
+    if(CK[2]!=='일치'||CK[5]==='충돌')act.push(`<span class="y">차트패턴 ${CK[0]}${CK[2]!=='일치'?' 자리가 엘리엇 파동 끝과 다름':''}${CK[5]==='충돌'?' · 엘리엇 진행 방향과 반대':''} — 한쪽만 믿지 말고 확인</span>`)}
+  if(!isIX&&!isSEC&&mk){const evs=[['엘리엇',eBull],['오닐',!!(PT&&['형성 중','매수 구간'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')],['차트패턴',cpB]];
+    const ok=evs.filter(x=>x[1]).length;act.push(`근거 <b>${'●'.repeat(ok)}${'○'.repeat(evs.length-ok)}</b>${ok<evs.length?` <small>(아님: ${evs.filter(x=>!x[1]).map(x=>x[0]).join('·')})</small>`:''}`)}
   el.innerHTML=`${mline}<div><b>현재</b> ${now.join(' · ')} ${ck}</div><div><b>대응</b> <span class="${tone}">${act.join(' · ')}</span> <small>· 자동 해석(매 빌드 갱신), 투자 권유 아님</small></div>`}
 tsum();
 const allMarkers=applyWaves(); // A 통합·C 하단에 신호 + 엘리엇 파동

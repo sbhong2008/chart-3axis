@@ -20,6 +20,7 @@ import yfinance as yf
 from indicators import summary, forward_stats, BULL, BEAR
 import elliott
 import oneil
+import cpat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -365,6 +366,29 @@ def load_hist():
 def save_hist(out, h):
     with open(os.path.join(out, 'data', 'oneil_hist.json'), 'w', encoding='utf-8') as f:
         json.dump(h, f, separators=(',', ':'), ensure_ascii=False)
+
+
+def cp_hist(out, today, bars, kept):
+    """차트 패턴 × 엘리엇 비교 기록(data/cp_hist.json, 커밋 안 함 — 배포된 직전 파일에 오늘을 덧붙임, 250일 보관) → 시장별 비교 구분 성과.
+    과거 엘리엇 해석은 오늘 다시 센 것(미래를 봄)이라, 비교 효과는 그날 기록만으로 앞으로 쌓아 검증."""
+    try:
+        req = urllib.request.Request(SITE_URL + 'data/cp_hist.json', headers={'User-Agent': 'Mozilla/5.0'})
+        H = json.load(urllib.request.urlopen(req, timeout=30))
+    except Exception as e:
+        log('차트 패턴 기록 없음 → 새로 만듦', e)
+        H = {}
+    for mk, ix in (('KR', 'IX:KS11'), ('US', 'IX:GSPC')):
+        days = [x['time'] for x in bars.get(ix, [])]
+        rows = [x for x in today if x[0].startswith(mk + ':')]
+        if days and rows:
+            H[days[-1]] = [x for x in H.get(days[-1], []) if not x[0].startswith(mk + ':')] + rows
+    for d in sorted(H)[:-250]:
+        del H[d]
+    with open(os.path.join(out, 'data', 'cp_hist.json'), 'w', encoding='utf-8') as f:
+        json.dump(H, f, separators=(',', ':'), ensure_ascii=False)
+    closes = {it['id']: [x['close'] for x in bars[it['id']]] for it in kept if it['id'] in bars and it['id'][:3] in ('KR:', 'US:')}
+    tix = {i: {x['time']: k for k, x in enumerate(bars[i])} for i in closes}
+    return {mk: cpat.hist_stats({d: [x for x in r if x[0].startswith(mk + ':')] for d, r in H.items()}, closes, tix) for mk in ('KR', 'US')}
 
 
 # ---------- 시세 ----------
@@ -716,7 +740,7 @@ def agg(samples):
         if not v:
             return None
         n = len(v)
-        bear = key in BEAR or key == '약세'
+        bear = key in BEAR or key in cpat.BEAR or key == '약세'
         hit = lambda i: sum(1 for x in v if (x[i] < 0 if bear else x[i] > 0)) / n * 100
         return {'n': n, 'f5': round(sum(x[0] for x in v) / n * 100, 2), 'f20': round(sum(x[1] for x in v) / n * 100, 2),
                 'h5': round(hit(0), 1), 'h20': round(hit(1), 1)}
@@ -728,7 +752,7 @@ def agg(samples):
         for key, x in out[kind].items():
             if key == '전체(기준)' or not base:
                 continue
-            bear = key in BEAR or key == '약세'
+            bear = key in BEAR or key in cpat.BEAR or key == '약세'
             res = []
             for h in ('h1', 'h2'):
                 s_, b_ = x[h], base[h]
@@ -859,6 +883,7 @@ def main():
     MS = {k: oneil.market_state(bars.get(f'IX:{k}') or []) for k in ('KS11', 'KQ11', 'GSPC', 'IXIC')}
     bear = {'KR': (MS['KS11'] or {}).get('st') not in ('상승 확인',), 'US': (MS['GSPC'] or {}).get('st') not in ('상승 확인',)}
     rsraw, rsetf = {}, {}
+    CPT = []                                                 # 오늘 새 차트 패턴 [[id, 키, 엘리엇 비교]]
     GB = {}                                                  # 묶음 시계열용: id → (일봉, 지표, 오닐 신호)
     for it in items:
         b = bars.get(it['id']) or []
@@ -908,6 +933,21 @@ def main():
                 c_ = b[-1]['close']
                 it['pk'] = [pat['k'], pat['st'], pat.get('gap'), pat['stg'], pat['pv'],
                             round((c_ / pat['pv'] - 1) * 100, 1)]   # [패턴, 상태, 피벗까지 %, n번째, 피벗, 피벗 대비 %]
+        if mk != 'SEC' and len(b) >= 60:                    # 차트 패턴(cpat.py) + 엘리엇 비교 — 종목 신호는 일일 검증에 넣음
+            try:
+                th_ = elliott.auto_th([x['high'] for x in b], [x['low'] for x in b], [x['close'] for x in b], 1.5, .02, .08)
+                cps = cpat.detect(b, th_)
+                cp_, cpk_ = cpat.summarize(b, cps, EW.get(it['id']))
+                if cp_:
+                    extra['cp'] = cp_
+                if cpk_:
+                    it['cpk'] = cpk_                         # [패턴키, 신호일, 엘리엇 비교, 근처 엘리엇 라벨, 지금 마이너, 지금 상태 일치/충돌]
+                    if cpk_[1] == b[-1]['time']:
+                        CPT.append([it['id'], cpk_[0], cpk_[2]])   # 오늘 새 패턴 → 엘리엇 비교별 성과 기록
+                if mk in ('KR', 'US') and it['m'] != 'ETF':
+                    r['sigs'] = sorted(r['sigs'] + [(p_['i'], cpat.sig_key(p_)) for p_ in cps])
+            except Exception as e:
+                log('차트 패턴 실패', it['id'], e)
         if mk == 'IX' and code in MS and MS[code]:
             extra['ms'] = MS[code]['ev']
             it['ms'] = {k: v for k, v in MS[code].items() if k != 'ev'}
@@ -1065,6 +1105,7 @@ def main():
         stable = (prev == c_) if prev else None
         it['wst'] = [c_[0], c_[1], 1 if (stable or (stable is None and old_enough)) else 0, prev[0] if prev and prev != c_ else None]
     save_hist(out, HIST)
+    CPX = cp_hist(out, CPT, bars, kept)
     MKT = {}
     for mk, (a_, b_) in (('KR', ('KS11', 'KQ11')), ('US', ('GSPC', 'IXIC'))):
         ser = [bars[it['id']] for it in kept if it['id'].startswith(mk + ':') and it['m'] != 'ETF' and it['id'] in bars]
@@ -1079,7 +1120,7 @@ def main():
     val = {'updated': now, 'base': last_day,
            'quality': {k: {'n': len(v), 'ids': v[:40]} for k, v in quality.items()},
            'coverage': {mk: {'ok': sum(1 for it in kept if it['id'].startswith(mk + ':')), 'all': stock_n[mk]} for mk in stock_n},
-           'stats': {mk: agg(s) for mk, s in samples.items()}}
+           'stats': {mk: agg(s) for mk, s in samples.items()}, 'cpx': CPX}
     with open(os.path.join(out, 'data', 'sector_check.json'), 'w', encoding='utf-8') as f:   # 섹터 고정 점검(자료원과 다른 종목 수)
         json.dump({'updated': now, **SECTOR_CHECK}, f, ensure_ascii=False)
     with open(os.path.join(out, 'data', 'validation.json'), 'w') as f:
