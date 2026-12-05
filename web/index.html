@@ -382,6 +382,7 @@ function drawHome(){if(!U.length)return;const ix=U.filter(it=>it.id.startsWith('
 // ---------- 일일 검증 ----------
 // ---------- 오닐 주목 항목 (한국장·미국장 / 지수·ETF·종목) — 빌드(oneil.py) 결과 표시만 ----------
 let OMK=localStorage.getItem('omk')||'KR';
+const OSORT={};
 function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(!U.length){el.textContent='불러오는 중…';return}
   const mk=OMK,M=MKT[mk]||{},g=mk==='KR'?'한국':'미국',V_=VAL?.stats?.[mk]?.sig||{};
   const stc=st=>st==='상승 확인'?'#7fdca8':st==='조정 중'?'#ff8a80':'#ffd54f';
@@ -396,7 +397,15 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
     pk:['패턴',pkTxt],st:['상태',stTxt],pv:['피벗(대비)',it=>it.pk?`${fmtP(it.pk[4])} <small class="muted">${it.pk[5]>=0?'+':''}${it.pk[5]}%</small>`:''],stg:['바닥',it=>it.pk?`<span style="color:${it.pk[3]>=3?'#ff8a80':'#e8eaed'}">${it.pk[3]}번째</span>`:''],
     os:['최근 오닐 신호',it=>it.osl?`${it.osl[1]}${vb(it.osl[1])} <small class="muted">${it.osl[0].slice(5)}</small>`:''],rg:['국면',it=>rgBadge(it.rg)],
     ms:['오닐 시장 상태',it=>it.ms?`<b style="color:${stc(it.ms.st)}">${it.ms.st}${it.ms.k?` ${it.ms.k}일째`:''}</b>`:'<span class="muted">-</span>'],dd:['분산일',it=>it.dd!=null?`${it.dd}/4주`:'']};
-  const tbl=(list,keys,lim=30)=>list.length?`<div class="otw"><table><thead><tr><th>이름</th>${keys.map(k=>`<th>${C_[k][0]}</th>`).join('')}</tr></thead><tbody>${list.slice(0,lim).map(it=>row(it,keys.map(k=>C_[k][1]))).join('')}</tbody></table></div>${list.length>lim?`<div class="muted">외 ${list.length-lim}개</div>`:''}`:'<div class="muted">해당 없음</div>';
+  // 머리글 누르기 = 정렬(처음 → 반대 → 기본), 파동 = 1·2·3·4·5·A·B·C 순(같은 파동 안 = 연장 하위 순, 확정 ✓ 먼저)
+  const WO='12345ABCDEWXYZ',wvK=it=>{if(!it.wst)return null;const p=String(it.wst[0]).replace(/[^0-9A-Z-]/g,'').split('-').map(x=>WO.indexOf(x));return (p[0]+1)*1000+(p.length>1?(p[1]+2)*10:0)+(it.wst[2]?0:1)};
+  const SV={sec:it=>it.s||null,c:it=>it.c,ch:it=>it.ch,rs:it=>it.rs||null,pk:it=>it.pk?.[0]||null,st:it=>it.pk?.[1]||null,pv:it=>it.pk?.[5],stg:it=>it.pk?.[3],
+    gi:it=>{const x=it.gi&&Object.values(it.gi)[0];return x?x[1]:null},g3:it=>it.grp||null,c3:it=>it.c3,wv:wvK,os:it=>it.osl?.[0]||null,rg:it=>it.rg||null,ms:it=>it.ms?.st||null,dd:it=>it.dd,n:it=>it.n};
+  const ASC={wv:1,sec:1,pk:1,st:1,g3:1,rg:1,ms:1,n:1};
+  const srt=(list,tn)=>{const o=OSORT[mk+tn];if(!o)return list;const [k,d]=o,f=SV[k];
+    return [...list].sort((a,b)=>{const x=f(a),y=f(b);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})};
+  const th=(tn,k,t)=>{const o=OSORT[mk+tn],on=o&&o[0]===k;return `<th class="osort" data-t="${tn}" data-k="${k}" style="cursor:pointer;white-space:nowrap">${t}${on?(o[1]>0?' ▲':' ▼'):''}</th>`};
+  const tbl=(list,keys,lim=30,tn='')=>list.length?`<div class="otw"><table><thead><tr>${th(tn,'n','이름')}${keys.map(k=>th(tn,k,C_[k][0])).join('')}</tr></thead><tbody>${srt(list,tn).slice(0,lim).map(it=>row(it,keys.map(k=>C_[k][1]))).join('')}</tbody></table></div>${list.length>lim?`<div class="muted">외 ${list.length-lim}개</div>`:''}`:'<div class="muted">해당 없음</div>';
   const byRS=(a,b)=>(b.rs||0)-(a.rs||0);
   const ixs=U.filter(it=>it.id.startsWith('IX:')&&it.g===g);
   const etf=U.filter(it=>it.id.startsWith(mk+':')&&it.m==='ETF').sort(byRS);
@@ -423,10 +432,12 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
     <span class="muted" style="align-self:center">오닐 기준 주목 항목 · 매 빌드 자동 갱신 · 행을 누르면 차트로 이동 · 투자 권유 아님</span></div>
     <div class="ocards">${card(mk==='KR'?'코스피':'S&P500',M.main)}${card(mk==='KR'?'코스닥':'나스닥',M.sub)}${br}</div>
     <div class="desc" style="margin-top:6px">${M.main?.st&&M.main.st!=='상승 확인'?'<span class="wk">시장이 \'상승 확인\'이 아님 — 돌파 매수는 반등 확인일(4일째 이후 +1.25%↑·거래량 증가) 뒤로. 아래 목록은 감시용</span>':'시장 상승 확인 — 돌파 신호 유효 구간'}</div>
-    <h3 class="og">지수 <small>${ixs.length}개 · 오닐 시장 상태는 대표 지수 기준</small></h3>${tbl(ixs,['c','ch','ms','dd','pk','st','rg'])}
-    <h3 class="og">ETF <small>${etf.length}개 · RS = ETF끼리 백분위</small></h3>${etf.length?tbl(etf.filter(it=>it.pk||it.osl||(it.rs||0)>=70),SK):`<div class="muted">${mk==='KR'?'국내 ETF는 수집 목록에 없음':'ETF 자료 없음'}</div>`}
-    <h3 class="og">종목 <small>${st.length}개 중 · 파동 ✓ = 라벨·시작일 3영업일 유지(확정), △ = 확정 전</small></h3>${perf}${G.map(([g,t,d,l])=>`<h3 class="og" style="font-size:13px">${t} <small>${l.length}개 · ${d}</small></h3>${chgTxt(g)}${tbl(l,SK)}`).join('')}`;
-  el.querySelectorAll('.osw .tab').forEach(b=>b.onclick=()=>{OMK=b.dataset.m;localStorage.setItem('omk',OMK);drawOneil()});}
+    <h3 class="og">지수 <small>${ixs.length}개 · 오닐 시장 상태는 대표 지수 기준</small></h3>${tbl(ixs,['c','ch','ms','dd','pk','st','rg'],30,'ix')}
+    <h3 class="og">ETF <small>${etf.length}개 · RS = ETF끼리 백분위</small></h3>${etf.length?tbl(etf.filter(it=>it.pk||it.osl||(it.rs||0)>=70),SK,30,'etf'):`<div class="muted">${mk==='KR'?'국내 ETF는 수집 목록에 없음':'ETF 자료 없음'}</div>`}
+    <h3 class="og">종목 <small>${st.length}개 중 · 파동 ✓ = 라벨·시작일 3영업일 유지(확정), △ = 확정 전</small></h3>${perf}${G.map(([g,t,d,l])=>`<h3 class="og" style="font-size:13px">${t} <small>${l.length}개 · ${d}</small></h3>${chgTxt(g)}${tbl(l,SK,30,g)}`).join('')}`;
+  el.querySelectorAll('.osw .tab').forEach(b=>b.onclick=()=>{OMK=b.dataset.m;localStorage.setItem('omk',OMK);drawOneil()});
+  el.querySelectorAll('th.osort').forEach(h=>h.onclick=()=>{const id=mk+h.dataset.t,k=h.dataset.k,o=OSORT[id],a=ASC[k]?1:-1;
+    OSORT[id]=!o||o[0]!==k?[k,a]:o[1]===a?[k,-a]:null;const y=scrollY;drawOneil();scrollTo(0,y)});}
 const CPK=['ABCD','가틀리','뱃','버터플라이','크랩','사이퍼','쓰리드라이브','헤드앤숄더','삼각형'].flatMap(k=>[k+'↑',k+'↓']);
 // 차트 패턴 × 엘리엇 비교 성과(빌드가 그날 기록을 쌓음 — 과거 엘리엇은 다시 센 것이라 앞으로 쌓아 검증)
 const cpxTbl=mk=>{const X=VAL?.cpx?.[mk]||{},ks=['↑일치','↑부분','↑불일치','↓일치','↓부분','↓불일치'].filter(k=>X[k]);
