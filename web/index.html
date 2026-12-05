@@ -984,8 +984,8 @@ window.__ewhFill();
      act:a=>{if(a==='can'){if(st.work)reset();else{st.sel=null;st.msg='';refresh()}}if(a==='save')doSave()}}};}
 drawDegSel();
 // ---------- 현재 상황·대응 방향 요약 (매 빌드 데이터로 자동 갱신, 종목 예외 없이 규칙으로만) ----------
-function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍ'.indexOf(sym);if(c>=0)return 'ABCDEX'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
-  const t=sym.replace(/^c(?=[IVABCDEX])/,'').replace(/[()]/g,'').toUpperCase();return {I:'1',II:'2',III:'3',IV:'4',V:'5'}[t]||t}
+function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍⓌⓎⓏ'.indexOf(sym);if(c>=0)return 'ABCDEXWYZ'[c];const n='①②③④⑤'.indexOf(sym);if(n>=0)return String(n+1);
+  const t=sym.replace(/^c(?=[IVABCDEXWYZ])/,'').replace(/[()]/g,'').toUpperCase();return {I:'1',II:'2',III:'3',IV:'4',V:'5'}[t]||t}
 // 연장 표기 행(…-x)을 속한 파동 하나로 합침(요약·대응 규칙은 그 파동 기준, 진행 중이면 '(C-B)'처럼 하위 표기를 덧붙임)
 function xCol(rows){const o=[];for(const r of rows){const x=r[6];if(!x){o.push(r);continue}const L=o[o.length-1];
   if(L&&L.__x===x&&!L.__done){L[0]=r[0];L[2]=r[2];L.__sub='5CE'.includes(r[1])?'':`${x}-${r[1]}`;if(r[2])L.__live=1;continue}

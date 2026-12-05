@@ -18,11 +18,11 @@ import statistics
 POS = ['1', '2', '3', '4', '5', 'A', 'B', 'C']
 # 등급별 표기(프로스트·프렉터 표준, 11/28 사용자 결정)
 DEG = {
-    '마이뉴트': (['i', 'ii', 'iii', 'iv', 'v'], ['a', 'b', 'c', 'd', 'e', 'x']),
-    '마이너': (['1', '2', '3', '4', '5'], ['A', 'B', 'C', 'D', 'E', 'X']),
-    '인터미디에이트': (['(1)', '(2)', '(3)', '(4)', '(5)'], ['(A)', '(B)', '(C)', '(D)', '(E)', '(X)']),
-    '프라이머리': (['①', '②', '③', '④', '⑤'], ['Ⓐ', 'Ⓑ', 'Ⓒ', 'Ⓓ', 'Ⓔ', 'Ⓧ']),
-    '사이클': (['I', 'II', 'III', 'IV', 'V'], ['A', 'B', 'C', 'D', 'E', 'X']),
+    '마이뉴트': (['i', 'ii', 'iii', 'iv', 'v'], ['a', 'b', 'c', 'd', 'e', 'x', 'w', 'y', 'z']),
+    '마이너': (['1', '2', '3', '4', '5'], ['A', 'B', 'C', 'D', 'E', 'X', 'W', 'Y', 'Z']),
+    '인터미디에이트': (['(1)', '(2)', '(3)', '(4)', '(5)'], ['(A)', '(B)', '(C)', '(D)', '(E)', '(X)', '(W)', '(Y)', '(Z)']),
+    '프라이머리': (['①', '②', '③', '④', '⑤'], ['Ⓐ', 'Ⓑ', 'Ⓒ', 'Ⓓ', 'Ⓔ', 'Ⓧ', 'Ⓦ', 'Ⓨ', 'Ⓩ']),
+    '사이클': (['I', 'II', 'III', 'IV', 'V'], ['A', 'B', 'C', 'D', 'E', 'X', 'W', 'Y', 'Z']),
 }
 DAILY_DEG = ['마이뉴트', '마이너', '인터미디에이트']
 ORDER = ['사이클', '프라이머리', '인터미디에이트', '마이너', '마이뉴트']
@@ -33,9 +33,9 @@ WEEK_DEG0 = '인터미디에이트'   # 장기 자료가 있으면 인터미디�
 
 
 def sym(deg, key):
-    """key: '1'~'5' 충격, 'A'~'E'·'X' 조정 → 등급별 표기"""
+    """key: '1'~'5' 충격, 'A'~'E'·'X' 조정, 'W'·'Y'·'Z' 콤보(이중 W-X-Y·삼중 W-X-Y-X-Z) → 등급별 표기"""
     imp, cor = DEG[deg]
-    return imp[int(key) - 1] if key.isdigit() else cor['ABCDEX'.index(key)]
+    return imp[int(key) - 1] if key.isdigit() else cor['ABCDEXWYZ'.index(key)]
 
 
 # ---------- 지그재그 (마지막 진행 중 극점은 '미확정' 피벗으로 붙임) ----------
@@ -813,7 +813,7 @@ TAIL_RETR = (.236, .382)       # 새 반대 방향 파동 = 직전 파동 38.2% 
 TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(계산 속도)
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
 TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이뉴트 = 하루 미만 → 일봉에선 안 셈): 끝난 마이너 파동 하한 1거래일
-TAIL_CORR_END = True           # 진행 중 상위 조정 안 하위 A·B·C(C 5다리↑) 뒤 새 1파 인정 → 상위 조정도 끝(사용자 12/5)
+TAIL_CORR_END = True           # 진행 중 상위 조정 안 하위 A·B·C 뒤 새 1파 인정 → 상위 조정도 끝(사용자 12/5)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
@@ -1115,7 +1115,66 @@ def _tail_up(par, mid, low, units, kids):
     return dj, blocks, dict(D, anchor='low')
 
 
-def _tail_full(par, mid, low, units, bear=False, pins=()):
+def _five(Cl, s, e):
+    """C파 = 5파(지그재그 5-3-5·플랫 3-3-5 공통, 트레이딩뷰 엘리엇 원칙 — 사용자 12/5): 일 종가 s..e 가 충격 5파로 나뉘는가.
+    1·3파 끝 = 국소 극점, 3대 규칙(2파 < 1파 시작 100% 미만 되돌림 · 3파 > 1파 끝 · 3파 최단 아님 · 4파 1파 영역 밖), 5파 끝 = 구간 극점. 자료 없으면 검사 안 함"""
+    if Cl is None:
+        return True
+    seg = Cl[s:e + 1]
+    n = len(seg)
+    if n < 6:
+        return False
+    d = 1 if seg[-1] > seg[0] else -1
+    v = [d * math.log(x) for x in seg]
+    if v[-1] < max(v):
+        return False
+    hi = [i for i in range(1, n - 1) if v[i] >= v[i - 1] and v[i] > v[i + 1]]
+    lo = [i for i in range(1, n - 1) if v[i] <= v[i - 1] and v[i] < v[i + 1]]
+    for a in hi:
+        if v[a] <= v[0]:
+            continue
+        for b in lo:
+            if b <= a or v[b] <= v[0]:
+                continue
+            for c in hi:
+                if c <= b or v[c] <= v[a]:
+                    continue
+                for f in lo:
+                    if f <= c or v[f] <= v[a]:
+                        continue
+                    w1, w3, w5 = v[a] - v[0], v[c] - v[b], v[-1] - v[f]
+                    if not (w3 < w1 and w3 < w5):
+                        return True
+    return False
+
+
+def _three(Cl, s, e):
+    """콤보(W-X-Y)의 Y = 조정 3파(a·b·c): 일 종가 s..e 안 반대 움직임(b)이 있고 b 가 a 시작을 넘지 않으며 끝 = 구간 극점(c 가 a 끝을 넘음)"""
+    if Cl is None:
+        return True
+    seg = Cl[s:e + 1]
+    n = len(seg)
+    if n < 4:
+        return False
+    d = 1 if seg[-1] > seg[0] else -1
+    v = [d * x for x in seg]
+    if v[-1] < max(v):
+        return False
+    for a in range(1, n - 2):
+        if v[a] <= v[0] or not (v[a] >= v[a - 1] and v[a] > v[a + 1]):
+            continue
+        b = min(range(a + 1, n - 1), key=lambda i: v[i])
+        if v[b] > v[0] and v[-1] > v[a]:
+            return True
+    return False
+
+
+def _corr_kind(Cl, s, e):
+    """완성된 조정의 마지막 마디(C) 구조: 5파 = 지그재그·플랫 'ABC', 3파 = 콤보 'WXY', 둘 다 아님 = None(미완성) — 트레이딩뷰 엘리엇 원칙(사용자 12/5)"""
+    return 'ABC' if _five(Cl, s, e) else ('WXY' if _three(Cl, s, e) else None)
+
+
+def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
     """창 전체 기준 다시 세기: 기준점 L0 = 일봉 창 최고점 앞 최저점(가격으로만 정해 날마다 안 흔들림), L0 부터 끝까지
     문법 1~5 → A·B·C … 를 규칙을 지키는 가장 세밀한 해석으로(_parse_tail). 반환: (기준 상위 위치, 묶음, 기준 파동) 또는 None.
     bear = 긴 사이클이 하락장(사이클 하락 충격): 하위도 하락장 문법(하락 1~5, 반등 A·B·C) — 가격을 뒤집어 같은 규칙으로 셈(사용자 11/29)"""
@@ -1240,6 +1299,8 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                         lowC = min(u['pb'] for u in cor if not u['up'])
                         ok = {'1': lowC > gL['pa'], '3': len(inter) < 3 or inter[-3]['k'] != '1' or lowC > inter[-3]['pb'],
                               '5': abs(math.exp(g1['pb']) - math.exp(lowC)) >= TAIL_RETR[1] * abs(math.exp(g1['pb']) - math.exp(g1['pa']))}[gL['k']]
+                        ck = _corr_kind(closes, kuL[sp[q + 7][0]]['s'], eC)   # C파 = 5파(지그재그·플랫) 또는 3파(콤보 W-X-Y)
+                        ok = ok and bool(ck)
                         if ok and pre and cor and rest:
                             if gL['k'] == '5':                   # 상위 조정 = A·B·C 각각
                                 gs = []
@@ -1247,7 +1308,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                                     i2, j2, k2 = sp[q + 5 + t]
                                     seg = [u for u in U if kuL[i2]['s'] <= u['s'] and u['e'] <= kuL[j2 - 1]['e']]
                                     x = _merge(seg, [len(seg)])[0]
-                                    x.update(k=k2, live=False)
+                                    x.update(k=k2, live=False, disp=ck['ABC'.index(k2)])
                                     gs.append(x)
                             else:                                # 상위 2·4파 한 개(안 = 하위 A·B·C)
                                 x = _merge(cor, [len(cor)])[0]
@@ -1258,12 +1319,12 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                             inter = inter[:-1] + [g1] + gs + [g2]
         gL = inter[-1]
         if TAIL_CORR_END and gL['live'] and (gL['k'] in 'AC24') != bear and not any(gL['s'] < b for b, g_, _ in pins if g_ == '인터미디에이트'):
-            # 진행 중 상위 조정 안 하위 A·B·C 가 끝나고(C = 5개 이상 다리, 지그재그 5-3-5) 새 1파가 합리적으로 시작됐으면(C 의 38.2%↑ 되돌림 또는
+            # 진행 중 상위 조정 안 하위 A·B·C 가 끝나고(C = A 끝을 넘은 조정 최저점 + 일 종가로 5파(지그재그·플랫) 또는 3파(콤보 W-X-Y의 Y), _corr_kind, 사용자 12/5 '원칙 준용') 새 1파가 합리적으로 시작됐으면(C 의 38.2%↑ 되돌림 또는
             # C 안 마지막 되돌림 극점을 종가로 넘음 — _parse_tail 새 파동 인정 조건) = 상위 조정도 거기서 끝(중첩 원칙, 사용자 12/5 두산에너빌리티 11/25)
             kuL = [dict(u, k='') for u in units if u['s'] >= gL['s']]
             if len(kuL) >= 6 and not kuL[0]['up']:
                 sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True)
-                if sp and len(sp) >= 4 and [x[2] for x in sp[-4:]] == list('ABC1') and sp[-2][1] - sp[-2][0] >= 5:
+                if sp and len(sp) >= 4 and [x[2] for x in sp[-4:]] == list('ABC1') and _corr_kind(closes, kuL[sp[-2][0]]['s'], kuL[sp[-2][1] - 1]['e']):
                     e5 = kuL[sp[-2][1] - 1]['e']
                     pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
                     g1 = _merge(pre, [len(pre)])[0]
@@ -1274,7 +1335,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                     inter = inter[:-1] + [g1, g2]
         if TAIL_CORR_END and not bear and len(inter) >= 3 and [g['k'] for g in inter[-3:]] == list('5AB') and inter[-1]['live'] and not inter[-2]['live'] \
                 and not any(inter[-2]['s'] < b for b, g_, _ in pins if g_ == '인터미디에이트'):
-            # 끝난 상위 충격(1~5) 뒤 끝난 A 가 그 충격의 38.2%↑ 되돌림(deep)이고 안이 하위 A·B·C 로 완성(C 3다리↑, 되돌림 = 일반 가격), 뒤 반등이 새 1파로 인정되면
+            # 끝난 상위 충격(1~5) 뒤 끝난 A 가 그 충격의 38.2%↑ 되돌림(deep)이고 안이 하위 A·B·C 로 완성(되돌림 = 일반 가격), 뒤 반등이 새 1파로 인정되면
             # = A 가 아니라 조정 전체(A·B·C) 끝 → 반등 = 새 1파(사용자 12/5 가온전선 11/9 저점, 같은 등급 조정이 짧아도 가격으로 충분하면 완성)
             gA = inter[-2]
             i1 = max((i for i, g in enumerate(inter[:-2]) if g['k'] == '1'), default=None)
@@ -1283,12 +1344,12 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
             if imp and abs(math.exp(gA['pb']) - math.exp(gA['pa'])) >= TAIL_RETR[1] * imp:
                 kuL = [dict(u, k='') for u in units if u['s'] >= gA['s']]
                 sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True) if len(kuL) >= 5 else None
-                if sp and len(sp) >= 4 and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and sp[2][1] - sp[2][0] >= 3:
+                if sp and len(sp) >= 4 and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and (ck := _corr_kind(closes, kuL[sp[2][0]]['s'], kuL[sp[2][1] - 1]['e'])):
                     gs = []
                     for i2, j2, k2 in sp[:3]:
                         seg = [u for u in U if kuL[i2]['s'] <= u['s'] and u['e'] <= kuL[j2 - 1]['e']]
                         x = _merge(seg, [len(seg)])[0]
-                        x.update(k=k2, live=False)
+                        x.update(k=k2, live=False, disp=ck['ABC'.index(k2)])   # 콤보면 표기 W·X·Y
                         gs.append(x)
                     rest = [u for u in U if u['s'] >= gA['e']]
                     g1 = _merge(rest, [len(rest)])[0]
@@ -1356,7 +1417,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
             sub += _label_kids(dict(g, k=g['k']), [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']])
         low[j0:] = sub
     if inter:
-        blocks = [([g], 'lab' + g['k']) for g in inter]      # 인터미디에이트 행 = 다시 센 파동 그대로
+        blocks = [([g], 'lab' + g.get('disp', g['k'])) for g in inter]      # 인터미디에이트 행 = 다시 센 파동 그대로
     else:
         blocks, run = [], []
         for g in new:
@@ -1903,7 +1964,7 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
                 if TAIL_FULL:
                     cyc = wk.get(WEEKLY_DEG[-1]) or []
                     bear = bool(cyc) and cyc[-1]['live'] and not cyc[-1]['up'] and cyc[-1]['k'] in '135'   # 긴 사이클 = 하락장
-                    tr = _tail_full(P_, out[lo], out.get(DAILY_DEG[0]), units, bear=bear, pins=pk)
+                    tr = _tail_full(P_, out[lo], out.get(DAILY_DEG[0]), units, bear=bear, pins=pk, closes=C)
                 if tr is None and TAIL_ABC:
                     tr = tail_abc(P_, out[lo], out.get(DAILY_DEG[0]), units)
                 done = vis_abc(P_[:max(tr[0], 0)], out[lo], out.get(DAILY_DEG[0]), trailing=False) if tr else vis_abc(P_, out[lo], out.get(DAILY_DEG[0]))
