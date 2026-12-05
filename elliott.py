@@ -1240,6 +1240,28 @@ def _tail_full(par, mid, low, units, bear=False, pins=()):
                     g2 = _merge(rest, [len(rest)])[0]
                     g2['k'] = {'A': 'B', 'C': '1', '2': '3', '4': '5'}[gL['k']]
                     inter = inter[:-1] + [g1, g2]
+        if TAIL_CORR_END and not bear and len(inter) >= 3 and [g['k'] for g in inter[-3:]] == list('5AB') and inter[-1]['live'] and not inter[-2]['live'] \
+                and not any(inter[-2]['s'] < b for b, g_, _ in pins if g_ == '인터미디에이트'):
+            # 끝난 상위 충격(1~5) 뒤 끝난 A 가 그 충격의 38.2%↑ 되돌림(deep)이고 안이 하위 A·B·C 로 완성(C 3다리↑, 되돌림 = 일반 가격), 뒤 반등이 새 1파로 인정되면
+            # = A 가 아니라 조정 전체(A·B·C) 끝 → 반등 = 새 1파(사용자 12/5 가온전선 11/9 저점, 같은 등급 조정이 짧아도 가격으로 충분하면 완성)
+            gA = inter[-2]
+            i1 = max((i for i, g in enumerate(inter[:-2]) if g['k'] == '1'), default=None)
+            # 되돌림 = 일반 가격(피보나치 실무 기준): 몇 배 오른 큰 충격은 로그로 재면 −50% 조정도 23% 로 작아짐
+            imp = abs(math.exp(inter[-3]['pb']) - math.exp(inter[i1]['pa'])) if i1 is not None else 0
+            if imp and abs(math.exp(gA['pb']) - math.exp(gA['pa'])) >= TAIL_RETR[1] * imp:
+                kuL = [dict(u, k='') for u in units if u['s'] >= gA['s']]
+                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True) if len(kuL) >= 5 else None
+                if sp and len(sp) >= 4 and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and sp[2][1] - sp[2][0] >= 3:
+                    gs = []
+                    for i2, j2, k2 in sp[:3]:
+                        seg = [u for u in U if kuL[i2]['s'] <= u['s'] and u['e'] <= kuL[j2 - 1]['e']]
+                        x = _merge(seg, [len(seg)])[0]
+                        x.update(k=k2, live=False)
+                        gs.append(x)
+                    rest = [u for u in U if u['s'] >= gA['e']]
+                    g1 = _merge(rest, [len(rest)])[0]
+                    g1['k'] = '1'
+                    inter = inter[:-2] + gs + [g1]
         def _sub(g, mb, pdeg=None):                          # 파동 g 안을 같은 규칙으로 한 묶음(1~5 또는 A·B·C)만 다시 셈 — 못 나누면 같은 파동(dup)
             ku = [dict(u, k='') for u in units if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
             mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
