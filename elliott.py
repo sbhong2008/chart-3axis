@@ -814,6 +814,7 @@ TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(�
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
 TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이뉴트 = 하루 미만 → 일봉에선 안 셈): 끝난 마이너 파동 하한 1거래일
 TAIL_CORR_END = True           # 진행 중 상위 조정 안 하위 A·B·C 뒤 새 1파 인정 → 상위 조정도 끝(사용자 12/5)
+TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
@@ -1432,8 +1433,19 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 # 진행 중 반대 방향 조정(상승장 B 등): 문법(A = 하락)에 맞게 가격을 뒤집어 같은 규칙으로 셈(12/6 에이치브이엠 (B) 안 a·b·c)
                 ku = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
                            **({'now': -u['now']} if 'now' in u else {}), **({'px': -u['px']} if 'px' in u else {})) for u in ku]
-            sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
-                     tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
+            sp = None
+            if TAIL_C5 and g['k'] == 'C' and not bear and not g['live'] and not g['up'] and len(ku) >= 5:
+                # 상승장 조정의 끝난 C(하락) = 원칙상 5파(지그재그 5-3-5·플랫 3-3-5): 가격을 뒤집어 하위 1~5 먼저, 안 되면 A·B·C(콤보 Y)
+                # (사용자 12/7 레인보우로보틱스: C 안 반등이 a·b·c 'B' 로 나와 '상승이 분명한데 ABC 해석은 곤란')
+                kf = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
+                           **({'px': -u['px']} if 'px' in u else {})) for u in ku]
+                sp = _pt(kf, statistics.median(abs(x['pb'] - x['pa']) for x in kf) * 1.5, pdeg, g['s'], g['e'], si0=3, single=True,
+                         tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if kf[0]['up'] else None
+                if sp and ''.join(x[2] for x in sp) != '12345':
+                    sp = None
+            if not sp:
+                sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
+                         tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
             if sp:
                 Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
                 sub = []
@@ -1470,6 +1482,9 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             for c in minor:
                 if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
                     sb = _sub(c, TAIL_TFLOOR, '마이너-')
+                    banx = {b for b, g_, k_ in pins if k_ == '-' and g_ in ('마이너', '마이너-')}
+                    if banx and {x['e'] for x in sb[:-1]} & banx:
+                        sb = [c]                             # 사용자 제거점(12/6 LS ELECTRIC C-A·C-B): 연장 표기로 못 나누면 한 파동 그대로
                     if len(sb) > 1 and not any(x.get('dup') for x in sb):
                         mm += [dict(x, xg=c['k']) for x in sb]
                         continue
