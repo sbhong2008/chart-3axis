@@ -1323,9 +1323,29 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             # C 안 마지막 되돌림 극점을 종가로 넘음 — _parse_tail 새 파동 인정 조건) = 상위 조정도 거기서 끝(중첩 원칙, 사용자 12/5 두산에너빌리티 11/25)
             kuL = [dict(u, k='') for u in units if u['s'] >= gL['s']]
             if len(kuL) >= 6 and not kuL[0]['up']:
-                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True)
-                if sp and len(sp) >= 4 and [x[2] for x in sp[-4:]] == list('ABC1') and _corr_kind(closes, kuL[sp[-2][0]]['s'], kuL[sp[-2][1] - 1]['e']):
-                    e5 = kuL[sp[-2][1] - 1]['e']
+                # 새 1파 뒤 2·3… 으로 더 나뉘었어도(숫자만) 같은 판정. C 구조(_corr_kind)가 안 맞으면 C 끝(= 새 1파 시작)은 두고
+                # 그 앞 조정만 한 묶음 A·B·C 로 다시 나눠 검사(12/6 에이치브이엠: 전체로 세면 A 를 C 안 3파 끝까지 늘려 C = 이틀 한 다리(미완성),
+                # 조정만 다시 나누면 A·B·C(C 안 5파) 완성)
+                # 프라이머리 기간 모드(다시 센 파동 = 프라이머리)는 끝 4개 = A·B·C·1 그대로만(넓히면 프라이머리 ②·④ 를 몇 주 반등으로 끝냄 → 주봉과 어긋남 증가)
+                fi_ = [g for g in inter if not g['live']]
+                wide = not (TAIL_PRIM_T and fi_ and statistics.median(g['e'] - g['s'] for g in fi_) >= TAIL_PRIM_T)
+                rf = statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5
+                sp = _parse_tail(kuL, rf, si0=0, relax=True)
+                ls = ''.join(x[2] for x in sp) if sp else ''
+                q = ls.rfind('ABC1')
+                if q >= 0 and not (q + 4 == len(ls) or wide and ls[q + 4:].isdigit()):
+                    q = -1
+                if q >= 0 and wide and not _corr_kind(closes, kuL[sp[q + 2][0]]['s'], kuL[sp[q + 2][1] - 1]['e']):
+                    jc = sp[q + 2][1]
+                    s2 = _parse_tail(kuL[:jc], rf, si0=0, single=True) if q == 0 else None
+                    if s2 and ''.join(x[2] for x in s2) == 'ABC' and _corr_kind(closes, kuL[s2[2][0]]['s'], kuL[jc - 1]['e']):
+                        sp = s2 + sp[3:]
+                    else:
+                        q = -1
+                if q >= 0 and not wide and not _corr_kind(closes, kuL[sp[q + 2][0]]['s'], kuL[sp[q + 2][1] - 1]['e']):
+                    q = -1
+                if q >= 0:
+                    e5 = kuL[sp[q + 2][1] - 1]['e']
                     pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
                     g1 = _merge(pre, [len(pre)])[0]
                     g1.update(k=gL['k'], live=False)
