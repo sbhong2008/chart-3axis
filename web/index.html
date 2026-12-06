@@ -292,6 +292,16 @@ function fillSectors(){const mk=document.getElementById('smk').value,sel=documen
   if([...sel.options].some(o=>o.value===keep))sel.value=keep;}
 function distBar(list){const order=['강한추세↑','추세시작↑','응축','횡보','추세시작↓','강한추세↓'];const n=list.length||1;
   return order.map(r=>{const k=list.filter(it=>it.rg===r).length;return k?`<span style="width:${k/n*100}%;background:${RG_COL[r]}" title="${r} ${k}">${k/n>=.07?r+' '+k:''}</span>`:''}).join('');}
+// 섹터 탭 표 머리글 누르기 = 정렬(처음 → 반대 → 기본, 오닐 탭과 같은 방식) — 표별 상태 SSORT[시장+표]
+const SSORT={},RG_ORD=['강한추세↑','추세시작↑','응축','횡보','추세시작↓','강한추세↓'];
+const ssK={rg:r=>{const i=RG_ORD.indexOf(r);return i<0?null:i},wv:it=>{const w=(it.wv||[])[0];if(!w)return null;const WO='12345ABCDEWXYZ',RM={I:'1',II:'2',III:'3',IV:'4',V:'5'},
+  p=String(w[1]).replace(/[①-⑤]/g,c=>String(c.charCodeAt(0)-0x245F)).replace(/[Ⓐ-Ⓩ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x24B6+65)).replace(/[^0-9A-Z-]/g,'').split('-').map(x=>WO.indexOf(RM[x]||x));
+  return p[0]<0?null:(p[0]+1)*100+(p.length>1?p[1]+2:0)}};
+const ssSort=(list,id,SV)=>{const o=SSORT[id];if(!o)return list;const [k,d]=o,f=SV[k];
+  return [...list].sort((a,b)=>{const x=f(a),y=f(b);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})};
+const ssTh=(id,k,t,ttl='')=>{const o=SSORT[id],on=o&&o[0]===k;return `<th class="ssort" data-k="${k}" style="cursor:pointer;white-space:nowrap"${ttl?` title="${ttl}"`:''}>${t}${on?(o[1]>0?' ▲':' ▼'):''}</th>`};
+const ssBind=(tab,id,ASC)=>tab.querySelectorAll('th.ssort').forEach(h=>h.onclick=e=>{e.stopPropagation();const k=h.dataset.k,o=SSORT[id],a=ASC[k]?1:-1;
+  SSORT[id]=!o||o[0]!==k?[k,a]:o[1]===a?[k,-a]:null;const y=scrollY;drawSector();scrollTo(0,y)});
 function drawSector(){if(!U.length)return;const mk=document.getElementById('smk').value,sec=document.getElementById('ssec').value;
   const sort=document.getElementById('ssort').value,fsig=document.getElementById('fsig').checked,fsq=document.getElementById('fsq').checked;
   const all=U.filter(it=>it.id.startsWith(mk+':'));const tab=document.getElementById('stab');
@@ -304,22 +314,26 @@ function drawSector(){if(!U.length)return;const mk=document.getElementById('smk'
       return{s,n,up,dn,sq,sig,si,k:(up-dn)*n/(n+5)}}).sort((a,b)=>b.k-a.k); // 종목 수가 적은 섹터는 순위 가중치 축소
     document.getElementById('ssum').innerHTML=`${mk==='KR'?'국내':'미국'} ${all.length}종목 · ${rows.length}개 섹터 · (상승추세% − 하락추세%) × 종목수 가중 순 · 기준일 ${all[0]?.d||'-'}`;
     document.getElementById('sdist').innerHTML=distBar(all);
-    tab.innerHTML='<thead><tr><th>섹터</th><th>종목수</th><th>상승추세%</th><th>하락추세%</th><th>응축%</th><th>최근 상승신호</th><th>섹터지수 국면</th><th>섹터지수 부호ADX</th></tr></thead><tbody>'+
-      rows.map(r=>`<tr data-s="${r.s}"><td>${r.s}</td><td>${r.n}</td><td class="up">${r.up.toFixed(0)}</td><td class="dn">${r.dn.toFixed(0)}</td><td>${r.sq.toFixed(0)}</td><td>${r.sig}</td><td>${r.si?rgBadge(r.si.rg):'-'}</td><td>${r.si?r.si.sa:'-'}</td></tr>`).join('')+'</tbody>';
-    tab.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>{document.getElementById('ssec').value=tr.dataset.s;drawSector()});return;}
+    const id=mk+'rank',SV={s:r=>r.s,n:r=>r.n,up:r=>r.up,dn:r=>r.dn,sq:r=>r.sq,sig:r=>r.sig,rg:r=>r.si?ssK.rg(r.si.rg):null,sa:r=>r.si?r.si.sa:null};
+    tab.innerHTML='<thead><tr>'+[['s','섹터'],['n','종목수'],['up','상승추세%'],['dn','하락추세%'],['sq','응축%'],['sig','최근 상승신호'],['rg','섹터지수 국면'],['sa','섹터지수 부호ADX']].map(([k,t])=>ssTh(id,k,t)).join('')+'</tr></thead><tbody>'+
+      ssSort(rows,id,SV).map(r=>`<tr data-s="${r.s}"><td>${r.s}</td><td>${r.n}</td><td class="up">${r.up.toFixed(0)}</td><td class="dn">${r.dn.toFixed(0)}</td><td>${r.sq.toFixed(0)}</td><td>${r.sig}</td><td>${r.si?rgBadge(r.si.rg):'-'}</td><td>${r.si?r.si.sa:'-'}</td></tr>`).join('')+'</tbody>';
+    tab.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>{document.getElementById('ssec').value=tr.dataset.s;drawSector()});ssBind(tab,id,{s:1,rg:1});return;}
   let l=sec==='__all'?all.filter(it=>!it.id.startsWith('SEC:')):all.filter(it=>it.s===sec&&!it.id.startsWith('SEC:'));
   const si=sec.startsWith('__')?null:secIdx(sec);
   document.getElementById('ssum').innerHTML=`${sec==='__all'?'전체':sec} · ${l.length}종목`+(si?` · 섹터지수 ${rgBadge(si.rg)} 점수 ${si.sc} 부호ADX ${si.sa} · <a class="lk" onclick="go('${si.id}')">섹터지수 차트 보기</a>`:'');
   document.getElementById('sdist').innerHTML=distBar(l);
   if(fsig)l=l.filter(it=>it.sig);if(fsq)l=l.filter(it=>it.rg==='응축');
   const key={sig:it=>it.sig?it.sig[0]+(it.sig[1].startsWith('★')?'9':'5'):'',sc:it=>it.sc*1000+it.sa,sa:it=>it.sa,'sa-':it=>-it.sa,ch:it=>it.ch,bwp:it=>-it.bwp,n:it=>it.n}[sort];
-  l=[...l].sort((a,b)=>{const x=key(a),y=key(b);return sort==='n'?String(x).localeCompare(y):(x<y?1:x>y?-1:0)}).slice(0,400);
+  l=[...l].sort((a,b)=>{const x=key(a),y=key(b);return sort==='n'?String(x).localeCompare(y):(x<y?1:x>y?-1:0)});
+  const id=mk+'list',SV={n:it=>it.n,c:it=>it.c,ch:it=>it.ch,rg:it=>ssK.rg(it.rg),sc:it=>it.sc,sa:it=>it.sa,bwp:it=>it.bwp,vr:it=>it.vr,sig:it=>it.sig?it.sig[0]:null,wv:ssK.wv};
+  l=ssSort(l,id,SV).slice(0,400);
   const sigTxt=it=>it.sig?`${sigHtml(it)} <small class="muted">${it.sig[0].slice(5)}</small>`:'';
-  tab.innerHTML='<thead><tr><th>종목</th><th>종가</th><th>등락%</th><th>국면</th><th>점수</th><th>부호ADX</th><th>BB폭%ile</th><th>거래량배</th><th>최근 신호(10일)</th><th title="큰 등급부터: 사이클·프라이머리(주봉 10년) / 인터미디에이트·마이너·마이뉴트(일봉 2년)">현재 파동(큰→작은 등급)</th></tr></thead><tbody>'+
+  tab.innerHTML='<thead><tr>'+[['n','종목'],['c','종가'],['ch','등락%'],['rg','국면'],['sc','점수'],['sa','부호ADX'],['bwp','BB폭%ile'],['vr','거래량배'],['sig','최근 신호(10일)']].map(([k,t])=>ssTh(id,k,t)).join('')+ssTh(id,'wv','현재 파동(큰→작은 등급)','큰 등급부터: 사이클·프라이머리(주봉 10년) / 인터미디에이트·마이너·마이뉴트(일봉 2년) — 정렬 = 가장 큰 등급 파동 1·2·3·4·5·A·B·C 순')+'</tr></thead><tbody>'+
     l.map(it=>`<tr data-id="${it.id}"><td>${it.n} <small class="muted">${it.id.split(':')[1]}</small></td><td>${fmtP(it.c)}</td><td class="${it.ch>=0?'up':'dn'}">${it.ch.toFixed(2)}</td><td>${rgBadge(it.rg)}</td><td>${it.sc}</td><td class="${it.sa>=0?'up':'dn'}">${it.sa}</td><td>${it.bwp}</td><td>${it.vr}</td><td>${sigTxt(it)}</td><td>${wvTxt(it)}</td></tr>`).join('')+'</tbody>';
-  tab.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>go(tr.dataset.id));}
+  tab.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>go(tr.dataset.id));ssBind(tab,id,{n:1,rg:1,bwp:1,wv:1});}
 document.getElementById('smk').onchange=()=>{fillSectors();drawSector()};
-['ssec','ssort','fsig','fsq'].forEach(k=>document.getElementById(k).onchange=drawSector);
+['ssec','fsig','fsq'].forEach(k=>document.getElementById(k).onchange=drawSector);
+document.getElementById('ssort').onchange=()=>{Object.keys(SSORT).forEach(k=>k.endsWith('list')&&delete SSORT[k]);drawSector()}; // 정렬 선택 = 머리글 정렬 해제
 
 
 // ---------- 홈: 주요 지표 + 한·미 섹터 (강세/약세/횡보) ----------
