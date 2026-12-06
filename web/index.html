@@ -116,7 +116,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
     <span>▲★3/▲2 상승 돌파 · ▲투매 = 하단 이탈+거래량(역발상 매수) · ▼꺾임 = 과열 추세 꺾임 · ▼경고 = 고점 다이버전스 · ■분산 = 고점 대량 매도 · ■매집 = 저점 대량 매수</span>
     <span>차트패턴(검증 대상, 자동 탐지): ABCD·하모닉(가틀리·뱃·버터플라이·크랩)·사이퍼·쓰리 드라이브·헤드앤숄더(↑ = 역)·삼각형 — 연두(상승)·분홍(하락) 점선 = 최근 3개 꼭지, 신호 = 패턴을 알 수 있는 첫날(꼭지 확정·목선·변 이탈), 끝 글자 ✓ 엘리엇 파동 끝과 일치 · △ 부분(한 파동 되돌림 자리) · ✕ 불일치</span>
     <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
-    <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · '→ x 진행' = 현재 파동): <span id="degsel"></span></span>
+    <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · 맨 오른쪽 글자 = 진행 중 파동): <span id="degsel"></span></span>
     <span>조짐(오닐): <i class="sw" style="background:#ffd600"></i>노랑·■처닝 = 상승 고점권에서 1~3일 거래량 증가인데 가격 제자리(−1~+0.5%) · <i class="sw" style="background:#ff9800"></i>주황 = 분산일(0.2%↓ 하락 + 전일보다 거래 많음, 처닝 중이면 진주황) · <i class="sw" style="background:#ff1744"></i>빨강·▼대분산 = 처닝 뒤 10일 안 장중 신고가인데 전일보다 낮게 마감(대규모 분산) · ■분산일5 = 4주 안 분산일 5회 · 헤더 '분산일 n/4주' 3회↑ 노랑(보유 재평가) · ●과열 = 20일 +20% 급등 뒤 3배 거래 클라이맥스 · ▼공매 = 공매도 비중 급증(40일 평균+2σ·1.25배↑, 미국 FINRA·국내 KRX, 최근 6개월)</span>
   </div>
   <div class="legend">ADX 표시:
@@ -700,7 +700,7 @@ scrub.min=0;scrub.max=seq.length-1;scrub.value=seq.length-1;setUnit('day');
 
 
 // ---------- 엘리엇 파동 (다층·프랙탈: 빌드의 elliott.py 가 매 빌드 처음부터 다시 셈, 여기서는 표시만) ----------
-// 라벨 = 파동 끝점(상승 끝 = 고점 위, 하락 끝 = 저점 아래). 진행 중 파동은 앞 파동 끝점에 '→ x 진행'
+// 라벨 = 파동 끝점(상승 끝 = 고점 위, 하락 끝 = 저점 아래)에 그 파동 숫자·문자만. 진행 중 파동은 지금 봉에 그 파동 글자(사용자 12/6, 화살표 없음)
 const DEGC={'사이클':'#ff8a65','프라이머리':'#f48fb1','인터미디에이트':'#ce93d8','마이너':'#ffd54f','마이뉴트':'#90caf9'};
 const firstT=bars[0].time,dayIdx=new Map(bars.map((b,i)=>[b.time,i]));
 const snapT=t=>{if(dayIdx.has(t))return t;const b=bars.find(x=>x.time>=t);return b?b.time:null};
@@ -724,11 +724,11 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set();
       //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
       if(dup===1){const pd=dupParent(deg,e,st);
         if(pd&&!on.has(pd[0])&&!drawn.has(pd[0]+e+st)){drawn.add(pd[0]+e+st);
-          if(live){const t=snapT(st);if(prev)prev.text+=` → ${pd[1]} 진행`;else if(t&&st>=firstT)add(t,up?'belowBar':'aboveBar',pd[0],`→ ${pd[1]} 진행`);continue}
+          if(live){const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',pd[0],pd[1]);prev=null;continue}
           const t=e>=firstT?snapT(e):null;prev=null;if(t){add(t,up?'aboveBar':'belowBar',pd[0],pd[1],{deg:pd[0],e,lab:pd[1],up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}continue}
         prev=null;continue}
       if(dup){prev=null;continue}
-      if(live){const cl=ctxLab(deg,lab,st);if(prev)prev.text+=` → ${cl} 진행`;else{const t=snapT(st);if(t&&st>=firstT){add(t,up?'belowBar':'aboveBar',deg,`→ ${lab} 진행`)}}continue}
+      if(live){const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',deg,lab);prev=null;continue}   // 진행 중 파동도 끝점(지금)에 그 파동 글자만(사용자 12/6: 화살표 표기 없음)
       const t=e>=firstT?snapT(e):null;prev=null;
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab,{deg,e,lab:lx,up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
   return [...g.values()]}
@@ -1027,7 +1027,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
   if(pick){const legs=lv[pick],cur=legs[legs.length-1],[,lab,,st,up]=cur,k=keyOf(lab),u=!!up,prev=legs[legs.length-2];
     const days=N-(dayIdx.get(snapT(st))??N);
     const ws=CUR?.wst,conf=ws?ws[2]===1:days>=3;   // 파동 확정 = 라벨·시작일이 3영업일 유지(또는 시작이 3영업일 이전)
-    now.push(`${pick} <b>${prev?prev[1]+' → ':''}${ctxLab(pick,lab,st)} ${u?'상승':'하락'}</b>${cur.__sub&&cur[2]?` <small>(${cur.__sub} 진행)</small>`:''} 진행(${st.slice(5)}~, ${conf?'<span class="g">3영업일 확정</span>':`<span class="y">확정 전${ws&&ws[3]?` · 3일 전 ${ws[3]}`:` · ${days}일째`}</span>`})`);
+    now.push(`${pick} <b>${ctxLab(pick,lab,st)} ${u?'상승':'하락'}</b>${cur.__sub&&cur[2]?` <small>(${cur.__sub} 진행)</small>`:''} 진행(${st.slice(5)}~, ${conf?'<span class="g">3영업일 확정</span>':`<span class="y">확정 전${ws&&ws[3]?` · 3일 전 ${ws[3]}`:` · ${days}일째`}</span>`})`);
     const ref=(i,low)=>{const L=legs[legs.length-1-i];return L?px(L[3],low):null};
     const imp='12345'.includes(k),trendUp=imp?(k==='2'||k==='4'?!u:u):null;
     eBull=!!(imp&&trendUp&&'123'.includes(k))&&(CUR?.wst?CUR.wst[2]===1:days>=3);   // 확정된 파동만 근거로 셈
