@@ -1333,6 +1333,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 sp = _parse_tail(kuL, rf, si0=0, relax=True)
                 ls = ''.join(x[2] for x in sp) if sp else ''
                 q = ls.rfind('ABC1')
+                rsp = False
                 if q >= 0 and not (q + 4 == len(ls) or wide and ls[q + 4:].isdigit()):
                     q = -1
                 if q >= 0 and wide and not _corr_kind(closes, kuL[sp[q + 2][0]]['s'], kuL[sp[q + 2][1] - 1]['e']):
@@ -1340,10 +1341,57 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     s2 = _parse_tail(kuL[:jc], rf, si0=0, single=True) if q == 0 else None
                     if s2 and ''.join(x[2] for x in s2) == 'ABC' and _corr_kind(closes, kuL[s2[2][0]]['s'], kuL[jc - 1]['e']):
                         sp = s2 + sp[3:]
+                        rsp = True
                     else:
                         q = -1
                 if q >= 0 and not wide and not _corr_kind(closes, kuL[sp[q + 2][0]]['s'], kuL[sp[q + 2][1] - 1]['e']):
                     q = -1
+                if q >= 0:                                   # 같은 등급 규칙(12/6 재검증): C 는 A 끝을 넘고, 2 는 1 시작·4 는 1 끝을 침범 못 함
+                    pE = next(u['pb'] for u in U if u['e'] == kuL[sp[q + 2][1] - 1]['e'])
+                    d = 1 if gL['up'] else -1
+                    kk = [g['k'] for g in inter]
+                    # 새 상위 파동 인정(피보나치 되돌림, 12/6 재검증 — 넓힌 판정만, 끝 4개 = A·B·C·1 그대로는 기존대로): 반등이 상위 조정 폭의 38.2%↑, 또는 23.6%↑ + 끝난 인터미디에이트 하한(15거래일) 경과
+                    eC_ = kuL[sp[q + 2][1] - 1]['e']
+                    rb = max(d_ * -(u['pb'] - pE) for u in U if u['s'] >= eC_ for d_ in (d,)) if any(u['s'] >= eC_ for u in U) else 0.0
+                    rr_ = rb / (abs(pE - gL['pa']) or 1e-9)
+                    ext_ = any(d * (u['pb'] - pE) > 1e-12 for u in U if gL['s'] <= u['s'] and u['e'] <= eC_)   # 조정 끝 = 그 조정의 극점이어야
+                    if ext_ or (ls[q + 4:] or rsp) and not (rr_ >= TAIL_RETR[1] or rr_ >= TAIL_RETR[0] and U[-1]['e'] - eC_ >= TAIL_INT_FLOOR[0]):
+                        q = -1
+                        kk = []
+                    trunc = gL['k'] == 'C' and kk[-3:-1] == ['A', 'B'] and d * (pE - inter[-3]['pb']) <= 0
+                    if trunc and len(kk) >= 4 and kk[-4] == '5':
+                        # C 가 A 끝을 못 넘음(절단 불인정) = A 에서 조정이 이미 끝남(A 안이 하위 A·B·C 로 완성일 때) → B·C = 새 1·2, 반등 = 3(12/6 에이치브이엠)
+                        gA = inter[-3]
+                        kuA = [dict(u, k='') for u in units if gA['s'] <= u['s'] and u['e'] <= gA['e']]
+                        sA = _parse_tail(kuA, statistics.median(abs(x['pb'] - x['pa']) for x in kuA) * 1.5, si0=0, single=True) if len(kuA) >= 3 and not kuA[0]['up'] else None
+                        if sA and ''.join(x[2] for x in sA) == 'ABC' and (ckA := _corr_kind(closes, kuA[sA[2][0]]['s'], gA['e'])) \
+                                and abs(kuA[sA[1][1] - 1]['pb'] - kuA[sA[0][1] - 1]['pb']) >= TAIL_RETR[0] * abs(kuA[sA[0][1] - 1]['pb'] - kuA[0]['pa']) \
+                                and all(kuA[j2 - 1]['e'] - kuA[i2]['s'] >= TAIL_INT_FLOOR[0] for i2, j2, _ in sA):   # 상위로 올릴 하위 = 인터미디에이트 기간 하한
+                            gsA = []
+                            for i2, j2, k2 in sA:
+                                seg = [u for u in U if kuA[i2]['s'] <= u['s'] and u['e'] <= kuA[j2 - 1]['e']]
+                                x = _merge(seg, [len(seg)])[0]
+                                x.update(k=k2, live=False, disp=ckA['ABC'.index(k2)])
+                                gsA.append(x)
+                            e5 = kuL[sp[q + 2][1] - 1]['e']
+                            pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
+                            rest = [u for u in U if u['s'] >= e5]
+                            if pre and rest:
+                                g2_ = _merge(pre, [len(pre)])[0]
+                                g2_.update(k='2', live=False)
+                                g3_ = _merge(rest, [len(rest)])[0]
+                                g3_['k'] = '3'
+                                inter = inter[:-3] + gsA + [dict(inter[-2], k='1', disp='1'), g2_, g3_]
+                                trunc = 'done'
+                    if trunc is True:
+                        # A 가 완성 조정이 아니면(하위 B 23.6% 미만 등) = C 가 아니라 아직 B 진행(확장 B 안 하위 a·b·c, 지금 반등 = B 의 c)
+                        seg = [u for u in U if u['s'] >= inter[-2]['s']]
+                        xb = _merge(seg, [len(seg)])[0]
+                        xb.update(k='B', live=True)
+                        inter = inter[:-2] + [xb]
+                    if trunc or gL['k'] == '2' and kk[-2:-1] == ['1'] and d * (pE - inter[-2]['pa']) >= 0 \
+                            or gL['k'] == '4' and kk[-4:-1] == ['1', '2', '3'] and d * (pE - inter[-4]['pb']) >= 0:
+                        q = -1
                 if q >= 0:
                     e5 = kuL[sp[q + 2][1] - 1]['e']
                     pre = [u for u in U if gL['s'] <= u['s'] and u['e'] <= e5]
@@ -1364,7 +1412,9 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             if imp and abs(math.exp(gA['pb']) - math.exp(gA['pa'])) >= TAIL_RETR[1] * imp:
                 kuL = [dict(u, k='') for u in units if u['s'] >= gA['s']]
                 sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True) if len(kuL) >= 5 else None
-                if sp and len(sp) >= 4 and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and (ck := _corr_kind(closes, kuL[sp[2][0]]['s'], kuL[sp[2][1] - 1]['e'])):
+                # 등급 비례(12/6 재검증): 상위로 올라갈 하위 B = 하위 A 의 23.6%↑ 되돌림(얕은 B 를 (B) 로 올리지 않음)
+                okB = sp and len(sp) >= 4 and abs(kuL[sp[1][1] - 1]['pb'] - kuL[sp[0][1] - 1]['pb']) >= TAIL_RETR[0] * abs(kuL[sp[0][1] - 1]['pb'] - kuL[sp[0][0]]['pa'])
+                if okB and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and (ck := _corr_kind(closes, kuL[sp[2][0]]['s'], kuL[sp[2][1] - 1]['e'])):
                     gs = []
                     for i2, j2, k2 in sp[:3]:
                         seg = [u for u in U if kuL[i2]['s'] <= u['s'] and u['e'] <= kuL[j2 - 1]['e']]
@@ -1378,8 +1428,12 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
         def _sub(g, mb, pdeg=None):                          # 파동 g 안을 같은 규칙으로 한 묶음(1~5 또는 A·B·C)만 다시 셈 — 못 나누면 같은 파동(dup)
             ku = [dict(u, k='') for u in units if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
             mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
+            if not mot and g['up'] != bear and g['live']:
+                # 진행 중 반대 방향 조정(상승장 B 등): 문법(A = 하락)에 맞게 가격을 뒤집어 같은 규칙으로 셈(12/6 에이치브이엠 (B) 안 a·b·c)
+                ku = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
+                           **({'now': -u['now']} if 'now' in u else {}), **({'px': -u['px']} if 'px' in u else {})) for u in ku]
             sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
-                     tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == (g['up'] != bear) else None
+                     tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
             if sp:
                 Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
                 sub = []
