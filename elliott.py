@@ -1519,18 +1519,25 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                          tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
             Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
-            if FINE_SUB and not sp and mot and not bear and not g['live'] and closes and pdeg == '마이너' and len(ku) < 5:
+            if FINE_SUB and not sp and (mot or not g['up']) and not bear and not g['live'] and closes and pdeg in ('마이너', '마이너-'):
                 # 안 다리가 모자람(창 변동성이 커져 단위 다리 문턱이 커지면 작은 2·4파가 안 잡힘 — 사용자 12/7 '시계열로 계속 보정'):
-                # 그 파동 구간만 더 촘촘한 종가 지그재그로 다시 나눠 1~5 를 셈
+                # 그 파동 구간만 더 촘촘한 종가 지그재그로 다시 나눠 1~5(하락 조정은 A·B·C)를 셈 — 마이너 = 1일~수일(사용자 12/7)
                 fz = math.exp(abs(g['pb'] - g['pa'])) - 1
-                for th_ in sorted({max(x, .025) for x in (fz * .1, fz * .07, fz * .05, .04, .03)}, reverse=True):
+                for th_ in sorted({max(x, .01) for x in (fz * .1, fz * .07, fz * .05, .04, .03, .02, .015, .01)}, reverse=True):   # 지수처럼 되돌림이 얕은 추세(코스피 25/4~7 최대 2%)도 1% 까지
                     fu = _fine_units(closes, g['s'], g['e'], g['up'], th_)
-                    if fu and 5 <= len(fu) <= 15:
-                        sp = _pt(fu, statistics.median(abs(x['pb'] - x['pa']) for x in fu) * 1.5, pdeg, g['s'], g['e'], si0=3, single=True,
+                    if fu and (5 if mot else 3) <= len(fu) <= 15:
+                        sp = _pt(fu, statistics.median(abs(x['pb'] - x['pa']) for x in fu) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                                  tfloor=mb, live_t=max(mb, TAIL_LIVE_T))
-                        if sp and ''.join(x[2] for x in sp) == '12345':
-                            Ug = [dict(u) for u in fu]
-                            break
+                        if sp and ''.join(x[2] for x in sp) == ('12345' if mot else 'ABC'):
+                            d_ = 1 if g['up'] else -1
+                            if mot:                          # 등급 비례: 1·3·5 안 되돌림 ≤ 2·4파 1.1배
+                                cr = min(abs(fu[j2 - 1]['pb'] - fu[i2]['pa']) for i2, j2, k2 in sp if k2 in '24')
+                                okf = not any(abs(u['pb'] - u['pa']) > 1.1 * cr for i2, j2, k2 in sp if k2 in '135' for u in fu[i2:j2] if u['up'] != g['up'])
+                            else:                            # C 끝 = 종가로 A 끝 넘음(절단 불인정)
+                                okf = d_ * (fu[sp[2][1] - 1]['pb'] - fu[sp[0][1] - 1]['pb']) > 0
+                            if okf:
+                                Ug = [dict(u) for u in fu]
+                                break
                         sp = None
             if sp:
                 sub = []
@@ -1755,7 +1762,7 @@ def _kids_valid(sub, units):
         if len(v) > 4 and done[3] and v[4] <= v[1]:
             return False
         if len(v) > 5 and done[4]:
-            if v[5] <= v[3]:
+            if not _beyond(sub[4]['pb'], sub[2]['pb'], sub[4].get('hx'), sub[2].get('hx'), d):   # 5파 > 3파 끝(종가 1% 이내 = 장중 극점, TIE_X)
                 return False
             l1, l3, l5 = v[1] - v[0], v[3] - v[2], v[5] - v[4]
             if l3 < l1 and l3 < l5:
@@ -1763,13 +1770,13 @@ def _kids_valid(sub, units):
     elif labs[:1] == 'A' and labs in ('AB', 'ABC'):
         if len(v) > 2 and done[1] and abs(v[2] - v[1]) > 1.618 * abs(v[1] - v[0]):
             return False
-        if len(v) > 3 and done[2] and v[3] <= v[1]:
+        if len(v) > 3 and done[2] and not _beyond(sub[2]['pb'], sub[0]['pb'], sub[2].get('hx'), sub[0].get('hx'), d):   # C > A 끝(TIE_X)
             return False
     for x in sub:
         if x['live']:
             continue
         dx = 1 if x['up'] else -1
-        if any(dx * (u['pb'] - x['pb']) > 1e-9 for u in units if x['s'] <= u['s'] and u['e'] <= x['e']):
+        if any(_beyond(u['pb'], x['pb'], u.get('hx'), x.get('hx'), dx) for u in units if x['s'] <= u['s'] and u['e'] <= x['e'] and u['up'] == x['up']):   # 종가 1% 이내 = 장중 극점으로 가림(TIE_X, 다시 세기와 같은 기준)
             return False
     return True
 
