@@ -909,8 +909,11 @@ window.__ewhFill();
  const pinsWith=(m,t)=>withPin([[m.deg,m.e]],[m.deg,t,m.lab,m.up?1:0]);
  const pinTxt=p=>p[2]==='-'?`${p[0]} ${p[1].slice(5)} 제거`:p[2]===''?`${p[0]} ${p[1].slice(5)} 추가`:`${p[0]} ${p[2]} → ${p[1].slice(5)}`;
  const snapI=(lg,up,free)=>{const i=Math.max(0,Math.min(bars.length-1,Math.round(lg)));if(free)return i;   // 근처(±약 18px) 같은 종류 꼭지(고점 = 최고 종가, 저점 = 최저 종가)로 붙음
-   const sp=chA.timeScale().options().barSpacing||6,w=Math.max(1,Math.min(15,Math.round(18/sp)));let k=i;
-   for(let j=Math.max(0,i-w);j<=Math.min(bars.length-2,i+w);j++)if(up?bars[j].close>bars[k].close:bars[j].close<bars[k].close)k=j;return k};
+   // 12/8: 폰 확대 시 ±18px = 앞뒤 1봉뿐이라 꼭지가 아닌 날(레인보우로보틱스 4/24)에 붙던 것 → 약 ±40px(최소 3봉) 안 '꼭지'(앞뒤 2봉보다 높은/낮은 종가) 중 가장 가까운 날
+   const sp=chA.timeScale().options().barSpacing||6,w=Math.max(3,Math.min(20,Math.round(40/sp))),c=j=>bars[j].close,
+     pk=j=>{for(let q=Math.max(0,j-2);q<=Math.min(bars.length-1,j+2);q++)if(q!==j&&(up?c(q)>c(j):c(q)<c(j)))return false;return true};
+   let k=-1;for(let j=Math.max(0,i-w);j<=Math.min(bars.length-2,i+w);j++)if(pk(j)&&(k<0||Math.abs(j-i)<Math.abs(k-i)||Math.abs(j-i)===Math.abs(k-i)&&(up?c(j)>c(k):c(j)<c(k))))k=j;
+   if(k>=0)return k;k=i;for(let j=Math.max(0,i-w);j<=Math.min(bars.length-2,i+w);j++)if(up?c(j)>c(k):c(j)<c(k))k=j;return k};
  async function preview(pins){pvWant=pins;if(pvBusy)return;pvBusy=true;
    while(pvWant){const p=pvWant;pvWant=null;
      if(!st.py){st.msg='계산 엔진 불러오는 중… (처음 한 번 약 10MB)';refresh()}

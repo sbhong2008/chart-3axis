@@ -507,8 +507,9 @@ def _beyond(pa, pb, ha, hb, d):
     return d * (pa - pb) > 1e-12
 
 
-def _fine_units(C, s, e, up, th):
-    """봉 s~e 한 파동(방향 up, 끝 = 극점) 안을 종가 지그재그(문턱 th)로 나눈 단위 다리 — 못 나누면 None"""
+def _fine_units(C, s, e, up, th, must=()):
+    """봉 s~e 한 파동(방향 up, 끝 = 극점) 안을 종가 지그재그(문턱 th)로 나눈 단위 다리 — 못 나누면 None.
+    must = 반드시 꼭지로 넣을 봉(사용자 고정점): 그 봉이 든 다리를 극점·반대 극점으로 쪼갬"""
     d = 1 if up else -1
     pts, ext = [s], s
     for i in range(s + 1, e + 1):
@@ -520,6 +521,23 @@ def _fine_units(C, s, e, up, th):
     if (d == 1) != up or ext != e:
         return None
     pts.append(e)
+    for b in must:
+        if b in pts or not s < b < e:
+            continue
+        k = next(q for q in range(len(pts) - 1) if pts[q] < b < pts[q + 1])
+        a, z = pts[k], pts[k + 1]
+        lo = C[b] <= min(C[b - 1], C[b + 1])               # 고정점 = 저점(아니면 고점)
+        seg_up = C[z] > C[a]
+        if seg_up == lo:                                     # 다리 방향과 반대 꼭지: 앞쪽에 반대 극점 넣기(저점 a→고점 h→저점 b→고점 z)
+            if b - a < 2:
+                return None
+            h = (max if lo else min)(range(a + 1, b), key=lambda x: C[x])
+            pts[k + 1:k + 1] = [h, b]
+        else:                                                # 같은 종류: 뒤쪽에 반대 극점(고점 a→저점 b→고점 h→저점 z)
+            if z - b < 2:
+                return None
+            h = (max if lo else min)(range(b + 1, z), key=lambda x: C[x])
+            pts[k + 1:k + 1] = [b, h]
     return [{'s': a, 'e': b, 'k': '', 'up': C[b] > C[a], 'pa': math.log(C[a]), 'pb': math.log(C[b]), 'ca': math.log(C[a]), 'cb': math.log(C[b]),
              'm': 1, 'live': False} for a, b in zip(pts, pts[1:])]
 
@@ -1519,26 +1537,35 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                          tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
             Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
+            mustb = sorted(b for b, g_, k_ in pins if g_ == pdeg and k_ != '-' and g['s'] < b < g['e']) if pins and closes else []
+            if mustb and sp and not set(mustb) <= {Ug[j2 - 1]['e'] for _, j2, _ in sp}:
+                sp0, sp = sp, None                           # 사용자 고정점(마이너)이 거친 다리 경계가 아님 → 촘촘한 지그재그에 넣어 다시(12/8 레인보우로보틱스 마이너 4 끌기)
+            else:
+                sp0 = None
             if FINE_SUB and not sp and (mot or not g['up']) and not bear and not g['live'] and closes and pdeg in ('마이너', '마이너-'):
                 # 안 다리가 모자람(창 변동성이 커져 단위 다리 문턱이 커지면 작은 2·4파가 안 잡힘 — 사용자 12/7 '시계열로 계속 보정'):
                 # 그 파동 구간만 더 촘촘한 종가 지그재그로 다시 나눠 1~5(하락 조정은 A·B·C)를 셈 — 마이너 = 1일~수일(사용자 12/7)
                 fz = math.exp(abs(g['pb'] - g['pa'])) - 1
                 for th_ in sorted({max(x, .01) for x in (fz * .1, fz * .07, fz * .05, .04, .03, .02, .015, .01)}, reverse=True):   # 지수처럼 되돌림이 얕은 추세(코스피 25/4~7 최대 2%)도 1% 까지
-                    fu = _fine_units(closes, g['s'], g['e'], g['up'], th_)
+                    fu = _fine_units(closes, g['s'], g['e'], g['up'], th_, mustb)
                     if fu and (5 if mot else 3) <= len(fu) <= 15:
                         sp = _pt(fu, statistics.median(abs(x['pb'] - x['pa']) for x in fu) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                                  tfloor=mb, live_t=max(mb, TAIL_LIVE_T))
                         if sp and ''.join(x[2] for x in sp) == ('12345' if mot else 'ABC'):
                             d_ = 1 if g['up'] else -1
-                            if mot:                          # 등급 비례: 1·3·5 안 되돌림 ≤ 2·4파 1.1배
+                            if mot and mustb:                # 사용자 고정점: 등급 비례(권고)는 면제, 3대 규칙은 그대로(파서·_kids_valid)
+                                okf = True
+                            elif mot:                        # 등급 비례: 1·3·5 안 되돌림 ≤ 2·4파 1.1배
                                 cr = min(abs(fu[j2 - 1]['pb'] - fu[i2]['pa']) for i2, j2, k2 in sp if k2 in '24')
                                 okf = not any(abs(u['pb'] - u['pa']) > 1.1 * cr for i2, j2, k2 in sp if k2 in '135' for u in fu[i2:j2] if u['up'] != g['up'])
                             else:                            # C 끝 = 종가로 A 끝 넘음(절단 불인정)
                                 okf = d_ * (fu[sp[2][1] - 1]['pb'] - fu[sp[0][1] - 1]['pb']) > 0
-                            if okf:
+                            if okf and (not mustb or set(mustb) <= {fu[j2 - 1]['e'] for _, j2, _ in sp}):
                                 Ug = [dict(u) for u in fu]
                                 break
                         sp = None
+            if not sp and sp0:
+                sp = sp0                                     # 고정점을 못 지키면 거친 다리 해석 그대로(고정점 = 적용 못 함 표시)
             if sp:
                 sub = []
                 for i2, j2, k2 in sp:
