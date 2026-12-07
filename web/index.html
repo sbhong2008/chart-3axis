@@ -878,7 +878,7 @@ window.__ewhFill();
    if(!r.ok)throw new Error(`${r.status} ${(await r.text()).slice(0,100)}`);return r.status===204?null:r.json()}
  async function getAll(){if(IS_LOCAL){const v=localStorage.getItem('ewPinsLocal');   // 로컬 미리보기 = 이 기기에만(처음엔 빌드에 쓴 고정점)
      return{data:v?JSON.parse(v):await fetch(`${DATA}ew_pins.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).catch(()=>({})),sha:null}}
-   const j=await gh('contents/ew_pins.json');return{data:JSON.parse(b64d(j.content)),sha:j.sha}}
+   const j=await gh(`contents/ew_pins.json?ref=main&t=${Date.now()}`);return{data:JSON.parse(b64d(j.content)),sha:j.sha}}
  async function putAll(data,sha,msg){const keys=Object.keys(data).filter(k=>data[k]?.length).sort(),o={};keys.forEach(k=>o[k]=data[k]);
    if(IS_LOCAL){localStorage.setItem('ewPinsLocal',JSON.stringify(o));return}
    await gh('contents/ew_pins.json',{method:'PUT',body:JSON.stringify({message:msg,content:b64e('{\n'+keys.map(k=>` ${JSON.stringify(k)}: ${JSON.stringify(o[k])}`).join(',\n')+'\n}\n'),sha})})}
@@ -955,7 +955,10 @@ window.__ewhFill();
    on('mvReset',reset);on('mvSave',doSave);on('mvRun',run);
    el.querySelectorAll('[data-px]').forEach(b=>b.onclick=()=>{const p=(basePins()||[])[+b.dataset.px];if(p)commit(withPin([p]),`${pinTxt(p)} 취소`,null)})}
  async function save(list,what){st.busy=true;st.msg='저장 중…';panel();
-   try{const a=await getAll();a.data[ID]=list;await putAll(a.data,a.sha,`파동 고정점 ${ID}: ${what} [skip ci]`);st.desired=list;st.work=null;st.ops=[];st.sel=st.to=null;
+   try{for(let t=0;;t++){const a=await getAll();a.data[ID]=list;   // GitHub 가 막 바뀐 파일의 옛 sha 를 잠깐 돌려줄 때(409) 기다렸다 다시 읽어 저장
+       try{await putAll(a.data,a.sha,`파동 고정점 ${ID}: ${what} [skip ci]`);break}
+       catch(e){if(t>=5||!String(e.message).startsWith('409'))throw e;st.msg=`저장 중… (저장소 최신본 기다림 ${t+1})`;panel();await new Promise(r=>setTimeout(r,2000*(t+1)))}}
+     st.desired=list;st.work=null;st.ops=[];st.sel=st.to=null;
      st.msg=`저장했습니다(${what}). 다음 빌드(평일 16:40·06:30 KST)에 반영됩니다${IS_LOCAL?' — 로컬 미리보기: 이 기기에만 저장':''}.`}
    catch(e){st.msg=`저장 실패: ${e.message}${String(e.message).startsWith('409')?' — 다른 기기에서 먼저 바뀜, 다시 눌러 주세요':''}`}
    st.busy=false;refresh()}
