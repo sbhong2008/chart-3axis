@@ -818,6 +818,8 @@ SUB_VALID = True                # 하위 라벨이 3대 규칙·극점을 어기
 TAIL_WXY = True                 # 인터미디에이트 한 파동 안 마이너 A·B·C 의 A·C 가 둘 다 a·b·c 면 W·X·Y(콤보, 사용자 12/7)
 TAIL_LIVE_FIRST = True          # 프라이머리 기간 모드: 안 나뉜 진행 중 파동의 인터미디에이트 라벨 = 첫 하위((1)·(A))
 ORDER_FIX = True                # 마지막 순서 검사: 프라이머리 안 인터미디에이트가 (1)·(A)부터가 아니면 자리 순서대로(3대 규칙 지킬 때만)
+EXT_ANCHOR = True               # 다시 세기 상위 해석: 창 최고 종가 = 5파 끝·그 뒤 최저 종가 = C파 끝 고정(사용자 12/7 극점 원칙)
+SNAP_EXT = True                 # 일봉 창 안 프라이머리·사이클 경계 = 그 구간 일 종가 극점(아래 등급 경계로 옮김, 사용자 12/7 극점 원칙)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
@@ -1253,7 +1255,29 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
         # 중첩 원칙: 마이너 단계에서 끝난 5파(→A)·C파(→1) 경계 = 인터미디에이트 경계(하위 완성이 상위 한 파동을 정리)
         cuts = tuple(path[t][1] for t in range(len(path) - 1) if (path[t][2], path[t + 1][2]) in (('5', 'A'), ('C', '1')))
         rfin = statistics.median(abs(g['pb'] - g['pa']) for g in fin)
-        pi = _parse_tail(Ui, rfin, si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts)
+        pi = None
+        if EXT_ANCHOR:
+            # 극점 기준(사용자 12/7 '최고점이 5파이고 최저점은 C파 — 새 고점·저점이 나오면 가장 정합한 해석으로 보완'): 창 최고 종가 = 5파 끝,
+            # 그 뒤 최저 종가 = C파 끝(뒤에 반대 움직임이 있을 때) → 고정점으로 셈, 안 되면 경계만, 그래도 안 되면 극점 없이(차트 패턴에 따른 유연성)
+            nU = len(Ui)
+            jH = max(range(1, nU + 1), key=lambda j: (Ui[j - 1]['pb'] if Ui[j - 1]['up'] else -9e9, -j))
+            anc = []
+            if jH < nU:
+                anc.append((jH, '5'))
+                dnj = [j for j in range(jH + 1, nU + 1) if not Ui[j - 1]['up']]
+                if dnj:
+                    jL = min(dnj, key=lambda j: (Ui[j - 1]['pb'], j))
+                    if jL < nU:
+                        anc.append((jL, 'C'))
+            for pv in ((tuple(anc), tuple((j, None) for j, _ in anc)) if anc else ()):
+                for cx in ((cuts, ()) if cuts else ((),)):
+                    pi = _parse_tail(Ui, rfin, si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cx, pin=pv)
+                    if pi:
+                        break
+                if pi:
+                    break
+        if not pi:
+            pi = _parse_tail(Ui, rfin, si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts)
         if not pi and cuts:
             pi = _parse_tail(Ui, rfin, si0=3, tfloor=TAIL_INT_FLOOR[0], live_t=TAIL_INT_FLOOR[1], cuts=cuts[-1:])
         fin0 = [Ui[j - 1]['e'] - Ui[i]['s'] for i, j, _ in (pi or []) if not (j == len(Ui) and Ui[-1].get('live', True))]
@@ -2064,6 +2088,35 @@ def _unsym(deg, lab):
     return str(imp.index(lab) + 1) if lab in imp else ('ABCDEXWYZ'[cor.index(lab)] if lab in cor else None)
 
 
+def _snap_ext(res, daily):
+    """극점 원칙(사용자 12/7): 일봉 창 안 프라이머리·사이클 경계 = 그 구간(앞·뒤 경계 사이) 일 종가 극점 — 주봉은 장중 고가·저가라
+    두 꼭지가 비슷하면 종가 극점과 다른 날을 고를 수 있음(레인보우로보틱스 5/13 장중 97.9만 vs 2/26 종가 88만). 옮길 곳 = 한 단계 아래 등급의 같은 종류 경계"""
+    lv = {d: [list(r) for r in rows] for d, rows in res}
+    t0 = daily[0]['time']
+    C = {b['time']: b['close'] for b in daily}
+    for deg, low in (('프라이머리', '인터미디에이트'), ('사이클', '프라이머리')):
+        R, Lw = lv.get(deg), lv.get(low)
+        if not R or not Lw:
+            continue
+        cand = {(r[0], bool(r[4])) for r in Lw if r[0] in C and not r[2]}
+        for q in range(len(R) - 1):
+            a, b = R[q], R[q + 1]
+            e = a[0]
+            if e < t0 or e not in C or a[2] or a[3] < t0 and False:
+                continue
+            hi = bool(a[4])
+            lo_t = a[3] if a[3] >= t0 else t0
+            hi_t = b[0] if not b[2] else daily[-1]['time']
+            pool = [d for d, h in cand if h == hi and lo_t < d < hi_t]
+            if not pool:
+                continue
+            best = (max if hi else min)(pool, key=lambda d: (C[d], d >= e))
+            if best != e and (C[best] > C[e] if hi else C[best] < C[e]) and b[0] > best:
+                a[0] = best
+                b[3] = best
+    return [(d, [tuple(r) for r in lv[d]]) for d, _ in res]
+
+
 def _order_fix(res, daily):
     """마지막 순서 검사(사용자 12/7 전체 재검증): 프라이머리 한 파동 안 인터미디에이트는 그 파동의 첫 하위((1)·(A))부터 순서대로 —
     아니면(예: 주봉 ① 안 첫 인터미디에이트가 (3)) 자리 순서대로 다시 붙이고, 3대 규칙(일 종가)을 지킬 때만 적용"""
@@ -2215,6 +2268,8 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
     if not MINUTE_OUT:
         res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
+    if SNAP_EXT:
+        res = _snap_ext(res, daily)
     if ORDER_FIX:
         res = _order_fix(res, daily)
     cur = [[deg, (legs[-1][6] if legs[-1][1] in '5CE' else f"{legs[-1][6]}-{legs[-1][1]}") if len(legs[-1]) > 6 else legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
