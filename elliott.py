@@ -500,6 +500,30 @@ def _odd_parts(n, t):
             yield (a,) + rest
 
 
+def _beyond(pa, pb, ha, hb, d):
+    """꼭지 a 가 b 보다 d 방향(+1 위·−1 아래)으로 더 나갔나 — 종가(로그) 기준, 1% 이내면 장중 극점(ha·hb)으로 가림(TIE_X)"""
+    if TIE_X and abs(pa - pb) <= TIE_X and ha is not None and hb is not None and abs(ha - hb) > TIE_X / 2:   # 장중도 0.5% 이내면 종가로
+        return d * (ha - hb) > 0
+    return d * (pa - pb) > 1e-12
+
+
+def _fine_units(C, s, e, up, th):
+    """봉 s~e 한 파동(방향 up, 끝 = 극점) 안을 종가 지그재그(문턱 th)로 나눈 단위 다리 — 못 나누면 None"""
+    d = 1 if up else -1
+    pts, ext = [s], s
+    for i in range(s + 1, e + 1):
+        if d * (C[i] - C[ext]) >= 0:
+            ext = i
+        elif d * (C[i] - C[ext]) <= -th * C[ext]:
+            pts.append(ext)
+            d, ext = -d, i
+    if (d == 1) != up or ext != e:
+        return None
+    pts.append(e)
+    return [{'s': a, 'e': b, 'k': '', 'up': C[b] > C[a], 'pa': math.log(C[a]), 'pb': math.log(C[b]), 'ca': math.log(C[a]), 'cb': math.log(C[b]),
+             'm': 1, 'live': False} for a, b in zip(pts, pts[1:])]
+
+
 def _merge(units, sizes):
     out, i = [], 0
     for z in sizes:
@@ -507,6 +531,8 @@ def _merge(units, sizes):
         i += z
         out.append({'s': g[0]['s'], 'e': g[-1]['e'], 'k': '', 'up': g[0]['up'], 'pa': g[0]['pa'], 'pb': g[-1]['pb'], 'ca': g[0].get('ca', g[0]['pa']), 'cb': g[-1].get('cb', g[-1]['pb']),
                     'sz': abs(g[-1]['pb'] - g[0]['pa']), 'm': z, 'live': g[-1]['live']})
+        if 'hx' in g[-1]:
+            out[-1]['hx'] = g[-1]['hx']
         if g[-1]['live']:
             out[-1]['px'] = (max if g[0]['up'] else min)([x.get('px', x['pb']) for x in g])   # 진행 중 묶음 안 극점
     return out
@@ -820,6 +846,8 @@ TAIL_LIVE_FIRST = True          # 프라이머리 기간 모드: 안 나뉜 진�
 ORDER_FIX = True                # 마지막 순서 검사: 프라이머리 안 인터미디에이트가 (1)·(A)부터가 아니면 자리 순서대로(3대 규칙 지킬 때만)
 EXT_ANCHOR = True               # 다시 세기 상위 해석: 창 최고 종가 = 5파 끝·그 뒤 최저 종가 = C파 끝 고정(사용자 12/7 극점 원칙)
 SNAP_EXT = True                 # 일봉 창 안 프라이머리·사이클 경계 = 그 구간 일 종가 극점(아래 등급 경계로 옮김, 사용자 12/7 극점 원칙)
+FINE_SUB = True                 # 끝난 마이너 충격 안 단위 다리가 5개 미만이면 그 구간만 촘촘한 종가 지그재그로 다시 나눔(시점별 일관성)
+TIE_X = 0.01                    # 종가 차이 1% 이내 두 꼭지 = 거의 같음 → 장중 고가·저가(꼭지 ±3봉)로 가림(사용자 12/7 레인보우로보틱스 5/13 종가 87.8만 < 2/26 88만, 장중 97.9만 > 93.4만 = 5월이 최고점)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
@@ -832,6 +860,7 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
     파동 끝 = 구간 극점, 충격·A·C 시작 = 반대 극점(B·2·4 는 38.2% 넘침 허용). 반환 [(i, j, 라벨)] (U[i:j] = 한 파동) 또는 None."""
     n = len(U)
     p = [U[0]['pa']] + [u['pb'] for u in U]
+    hx = [None] + [u.get('hx') for u in U]                  # 꼭지 장중 극점(종가 1% 이내 동률 가림)
     pinl = {j: k for j, k in pin if 0 < j <= n}             # 사용자 고정점(12/1): 피벗 j 에서 파동이 끝나야 함(k = 그 파동 라벨, None = 경계만)
     if pinl:
         cuts = tuple(sorted(set(cuts) | {j for j in pinl if j < n}))
@@ -849,9 +878,9 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
         if d * (p[j] - p[i]) <= 0:
             return False
         inner = p[i + 1:j]
-        if any(d * (x - p[j]) > 1e-12 for x in inner):
+        if any(_beyond(p[x], p[j], hx[x], hx[j], d) for x in range(i + 1, j)):
             return False
-        over = max([-d * (x - p[i]) for x in inner] + [0.0])
+        over = max([abs(p[x] - p[i]) for x in range(i + 1, j) if _beyond(p[x], p[i], hx[x], hx[i], -d)] + [0.0])
         lim = .382 * abs(p[j] - p[i]) if k == 'B' else 0.0  # 2·4파 안에서 앞 파동 끝을 넘으면 앞 파동이 연장된 것(확장 플랫은 B만)
         return over <= lim + 1e-12
 
@@ -893,6 +922,9 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
                     if j == n and lastlive:
                         # 진행 중 파동: 끝 = 지금까지 극점(그 뒤 되돌림 중이어도 됨), 되돌림은 이 파동 시작을 안 넘음
                         jj = max(range(i + 1, n + 1), key=lambda x: (d_ * p[x], x))
+                        for x in range(i + 1, n + 1):          # 종가 1% 이내 꼭지는 장중 극점으로 가림(TIE_X)
+                            if x != jj and _beyond(p[x], p[jj], hx[x], hx[jj], d_):
+                                jj = x
                         if (jj - i) % 2 == 0 or d_ * (p[n] - p[i]) <= 0 or not wave_ok(i, jj, k):
                             continue
                         if any(d_ * (p[x] - p[i]) < 0 for x in range(jj + 1, n + 1)):
@@ -952,7 +984,7 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
                         r = w / (abs(p[a1] - p[a0]) or 1e-9)
                         if not live:
                             s2 -= .3 if r > 2.618 or r < .382 else 0.0
-                            if p[jj] >= p[a1]:
+                            if not _beyond(p[jj], p[a1], hx[jj], hx[a1], -1):
                                 continue                     # C파는 그 조정의 최저점(A파 끝을 넘어야 함)
                     if k in '2345':
                         s1 = g['1'][0]
@@ -968,7 +1000,7 @@ def _parse_tail(U, ref, si0=0, tfloor=None, live_t=None, single=False, cuts=(), 
                         w3 = abs(p[g['3'][1]] - p[g['3'][0]])
                         if w3 < w1 and w3 < w:
                             continue                         # 3파 최단
-                        if p[jj] <= p[g['3'][1]]:
+                        if not _beyond(p[jj], p[g['3'][1]], hx[jj], hx[g['3'][1]], 1):
                             continue                         # 5파는 그 충격의 최고점(3파 끝을 넘어야 함)
                     if k in '135' and not live and not fit5(i, j, k):
                         s2 -= .8                             # 충격(1·3·5) 안이 1~5 로 안 나뉨 — 하위 라벨을 못 붙임
@@ -1190,7 +1222,8 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
     units0 = units
     if bear:
         units = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
-                      **({'now': -u['now']} if 'now' in u else {}), **({'px': -u['px']} if 'px' in u else {})) for u in units]
+                      **({'now': -u['now']} if 'now' in u else {}), **({'px': -u['px']} if 'px' in u else {}),
+                      **({'hx': -u['hx']} if u.get('hx') is not None else {})) for u in units]
     top = max(range(len(units)), key=lambda i: units[i]['pb'] if units[i]['up'] else -9e9)
     dn = [i for i in range(len(units) - 1) if not units[i]['up']]
     cands = []
@@ -1261,12 +1294,18 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             # 그 뒤 최저 종가 = C파 끝(뒤에 반대 움직임이 있을 때) → 고정점으로 셈, 안 되면 경계만, 그래도 안 되면 극점 없이(차트 패턴에 따른 유연성)
             nU = len(Ui)
             jH = max(range(1, nU + 1), key=lambda j: (Ui[j - 1]['pb'] if Ui[j - 1]['up'] else -9e9, -j))
+            for j in range(1, nU + 1):                       # 종가 1% 이내 꼭지는 장중 고가로 가림(TIE_X)
+                if Ui[j - 1]['up'] and j != jH and _beyond(Ui[j - 1]['pb'], Ui[jH - 1]['pb'], Ui[j - 1].get('hx'), Ui[jH - 1].get('hx'), 1):
+                    jH = j
             anc = []
             if jH < nU:
                 anc.append((jH, '5'))
                 dnj = [j for j in range(jH + 1, nU + 1) if not Ui[j - 1]['up']]
                 if dnj:
                     jL = min(dnj, key=lambda j: (Ui[j - 1]['pb'], j))
+                    for j in dnj:
+                        if j != jL and _beyond(Ui[j - 1]['pb'], Ui[jL - 1]['pb'], Ui[j - 1].get('hx'), Ui[jL - 1].get('hx'), -1):
+                            jL = j
                     if jL < nU:
                         anc.append((jL, 'C'))
             for pv in ((tuple(anc), tuple((j, None) for j, _ in anc)) if anc else ()):
@@ -1479,8 +1518,21 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             if not sp:
                 sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                          tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
+            Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
+            if FINE_SUB and not sp and mot and not bear and not g['live'] and closes and pdeg == '마이너' and len(ku) < 5:
+                # 안 다리가 모자람(창 변동성이 커져 단위 다리 문턱이 커지면 작은 2·4파가 안 잡힘 — 사용자 12/7 '시계열로 계속 보정'):
+                # 그 파동 구간만 더 촘촘한 종가 지그재그로 다시 나눠 1~5 를 셈
+                fz = math.exp(abs(g['pb'] - g['pa'])) - 1
+                for th_ in sorted({max(x, .025) for x in (fz * .1, fz * .07, fz * .05, .04, .03)}, reverse=True):
+                    fu = _fine_units(closes, g['s'], g['e'], g['up'], th_)
+                    if fu and 5 <= len(fu) <= 15:
+                        sp = _pt(fu, statistics.median(abs(x['pb'] - x['pa']) for x in fu) * 1.5, pdeg, g['s'], g['e'], si0=3, single=True,
+                                 tfloor=mb, live_t=max(mb, TAIL_LIVE_T))
+                        if sp and ''.join(x[2] for x in sp) == '12345':
+                            Ug = [dict(u) for u in fu]
+                            break
+                        sp = None
             if sp:
-                Ug = [dict(u, k='') for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]
                 sub = []
                 for i2, j2, k2 in sp:
                     x = _merge(Ug[i2:j2], [j2 - i2])[0]
@@ -1488,7 +1540,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     sub.append(x)
             else:
                 sub = _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']], minbars=mb, prefer_abc=not bear)
-            if SUB_VALID and len(sub) > 1 and not _kids_valid(sub, [u for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]):
+            if SUB_VALID and len(sub) > 1 and not _kids_valid(sub, [u for u in (Ug if sp else U) if u['s'] >= g['s'] and u['e'] <= g['e']]):
                 sub = [dict(g, dup=1)]                       # 3대 규칙·극점을 어긴 하위 라벨 → 틀린 글자 대신 위 등급과 같은 파동(사용자 12/7 전체 재검증)
             if any(c.get('hide') for c in sub) or (len(sub) == 1 and not g['live']):
                 sub = [dict(g, dup=1)]
@@ -2094,6 +2146,11 @@ def _snap_ext(res, daily):
     lv = {d: [list(r) for r in rows] for d, rows in res}
     t0 = daily[0]['time']
     C = {b['time']: b['close'] for b in daily}
+    tix = {b['time']: i for i, b in enumerate(daily)}
+    def hx(d, hi):                                           # 꼭지 ±3봉 장중 극점(종가 1% 이내 동률 가림, TIE_X)
+        i = tix[d]
+        w = daily[max(0, i - 3):i + 4]
+        return math.log(max(b['high'] for b in w)) if hi else math.log(max(min(b['low'] for b in w), 1e-9))
     for deg, low in (('프라이머리', '인터미디에이트'), ('사이클', '프라이머리')):
         R, Lw = lv.get(deg), lv.get(low)
         if not R or not Lw:
@@ -2110,8 +2167,14 @@ def _snap_ext(res, daily):
             pool = [d for d, h in cand if h == hi and lo_t < d < hi_t]
             if not pool:
                 continue
-            best = (max if hi else min)(pool, key=lambda d: (C[d], d >= e))
-            if best != e and (C[best] > C[e] if hi else C[best] < C[e]) and b[0] > best:
+            pool.append(e)
+            sg = 1 if hi else -1
+            best = e
+            for d in pool:
+                far = abs(tix[d] - tix[best]) > 6                # 장중 가림은 두 꼭지 창(±3봉)이 안 겹칠 때만(가까우면 종가)
+                if d != best and (_beyond(math.log(C[d]), math.log(C[best]), hx(d, hi), hx(best, hi), sg) if far else sg * (C[d] - C[best]) > 0):
+                    best = d
+            if best != e and b[0] > best:
                 a[0] = best
                 b[3] = best
     return [(d, [tuple(r) for r in lv[d]]) for d, _ in res]
@@ -2200,6 +2263,7 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
         pk.append((b, g, lab))
     if daily and len(daily) >= 60:
         H, L, C = [b['high'] for b in daily], [b['low'] for b in daily], [b['close'] for b in daily]
+        Hr, Lr = H, L
         th = auto_th(H, L, C, 1.5, .02, .08)
         if CLOSE_SKEL:
             H = L = C                                        # 일봉 뼈대 = 종가(사용자 11/30: 전고점 돌파·새 파동은 종가로 판정, 장중만 넘으면 돌파 실패)
@@ -2231,6 +2295,11 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
             zz = _pin_zz(zz, pz, H, L, ins=_pm == 1)
         units = [{'s': a[0], 'e': b_[0], 'k': '', 'up': a[1] == 'L', 'pa': math.log(a[2]), 'pb': math.log(b_[2]), 'ca': math.log(C[a[0]]), 'cb': math.log(C[b_[0]]),
                   'm': 1, 'live': j == len(zz) - 2} for j, (a, b_) in enumerate(zip(zz, zz[1:]))]
+        for j, u in enumerate(units):                        # 꼭지 장중 극점(±3봉, 이웃 꼭지 사이) — 종가 1% 이내 동률 가림용
+            e_ = u['e']
+            a_, z_ = max(u['s'] + 1, e_ - 3), min(e_ + 3, units[j + 1]['e'] - 1 if j + 1 < len(units) else n - 1)
+            w_ = range(min(a_, e_), max(z_, e_) + 1)
+            u['hx'] = math.log(max(Hr[x] for x in w_)) if u['up'] else math.log(max(min(Lr[x] for x in w_), 1e-9))
         if units:
             units[-1]['now'] = math.log(C[-1])
         if VIS_ABC and lo in out:
