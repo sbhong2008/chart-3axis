@@ -814,6 +814,10 @@ TAIL_MAXG = 121                # 한 파동에 묶을 단위 다리 최대 수(�
 TAIL_FULL = True               # 창의 최고점 앞 최저점부터 끝까지 한 번에 다시 셈(주봉 해석에 끌려 날마다 흔들리지 않게)
 TAIL_TFLOOR = 1                # 마이너 = 1일~1주(사용자 11/30, 마이뉴트 = 하루 미만 → 일봉에선 안 셈): 끝난 마이너 파동 하한 1거래일
 TAIL_CORR_END = True           # 진행 중 상위 조정 안 하위 A·B·C 뒤 새 1파 인정 → 상위 조정도 끝(사용자 12/5)
+SUB_VALID = True                # 하위 라벨이 3대 규칙·극점을 어기면 위 등급과 같은 파동(dup)으로(사용자 12/7 전체 재검증)
+TAIL_WXY = True                 # 인터미디에이트 한 파동 안 마이너 A·B·C 의 A·C 가 둘 다 a·b·c 면 W·X·Y(콤보, 사용자 12/7)
+TAIL_LIVE_FIRST = True          # 프라이머리 기간 모드: 안 나뉜 진행 중 파동의 인터미디에이트 라벨 = 첫 하위((1)·(A))
+ORDER_FIX = True                # 마지막 순서 검사: 프라이머리 안 인터미디에이트가 (1)·(A)부터가 아니면 자리 순서대로(3대 규칙 지킬 때만)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
@@ -1443,6 +1447,11 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                          tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if kf[0]['up'] else None
                 if sp and ''.join(x[2] for x in sp) != '12345':
                     sp = None
+                if sp:
+                    # 등급 비례(사용자 12/7 레인보우로보틱스 7/20~7/23 반등 ≈ 4파): 1·3·5 안 하위 되돌림이 같은 등급 2·4파의 1.1배를 넘으면 1~5 아님
+                    cr = min(abs(kf[j2 - 1]['pb'] - kf[i2]['pa']) for i2, j2, k2 in sp if k2 in '24')
+                    if any(abs(u['pb'] - u['pa']) > 1.1 * cr for i2, j2, k2 in sp if k2 in '135' for u in kf[i2:j2] if not u['up']):
+                        sp = None
             if not sp:
                 sp = _pt(ku, statistics.median(abs(x['pb'] - x['pa']) for x in ku) * 1.5, pdeg, g['s'], g['e'], si0=3 if mot else 0, single=True,
                          tfloor=mb, live_t=max(mb, TAIL_LIVE_T)) if len(ku) >= 3 and ku[0]['up'] == ((g['up'] != bear) != (not mot and g['up'] != bear and g['live'])) else None
@@ -1455,6 +1464,8 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     sub.append(x)
             else:
                 sub = _label_kids(g, [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']], minbars=mb, prefer_abc=not bear)
+            if SUB_VALID and len(sub) > 1 and not _kids_valid(sub, [u for u in U if u['s'] >= g['s'] and u['e'] <= g['e']]):
+                sub = [dict(g, dup=1)]                       # 3대 규칙·극점을 어긴 하위 라벨 → 틀린 글자 대신 위 등급과 같은 파동(사용자 12/7 전체 재검증)
             if any(c.get('hide') for c in sub) or (len(sub) == 1 and not g['live']):
                 sub = [dict(g, dup=1)]
             for c in sub:
@@ -1473,7 +1484,9 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     a_, z_ = sb[-2], sb[-1]
                     sb = sb[:-2] + [dict(a_, e=z_['e'], pb=z_['pb'], cb=z_.get('cb', z_['pb']), sz=abs(z_['pb'] - a_['pa']), m=a_.get('m', 1) + z_.get('m', 1),
                                          live=True, px=(max if a_['up'] else min)(a_['pb'], z_.get('px', z_['pb'])))]
-                ex += [dict(c, dup=0) if c.get('dup') else c for c in sb]
+                # 안 나뉜 파동은 그 라벨 그대로 한 단계 아래로 — 단, 진행 중이면 그 파동의 첫 하위((1)·(A))로(사용자 12/7: 주봉 ① 안 첫 인터미디에이트가 (3) 으로 나오던 것)
+                ex += [dict(c, dup=0, **({'k': '1' if c['k'] in '135' or (c['k'] in 'AC' and bear) else 'A'} if TAIL_LIVE_FIRST and c['live'] else {}))
+                       if c.get('dup') else c for c in sb]
             inter = ex
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_TFLOOR, '마이너')
@@ -1490,6 +1503,29 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                         continue
                 mm.append(c)
             minor = mm
+        if TAIL_WXY:
+            # 3-3-3 조정 = 콤보 W·X·Y(사용자 12/5 원칙: 마지막 마디가 3파면 콤보) — 인터미디에이트 한 파동 안 마이너가 A·B·C 이고 A·C 가 둘 다 하위 a·b·c(연장 표기)면
+            grp = []
+            for i3, c in enumerate(minor):
+                xg_ = c.get('xg')
+                if xg_ and grp and grp[-1][0] == xg_ and minor[grp[-1][1][-1]].get('xg') == xg_ and minor[grp[-1][1][-1]]['k'] not in 'CE5':
+                    grp[-1][1].append(i3)
+                else:
+                    grp.append((xg_ or c['k'], [i3]))
+            for q in range(len(grp) - 2):
+                (ka, ia), (kb, ib), (kc, ic) = grp[q:q + 3]
+                if ka + kb + kc != 'ABC' or minor[ic[-1]]['live']:
+                    continue
+                s0, e0 = minor[ia[0]]['s'], minor[ic[-1]]['e']
+                if not any(g['s'] == s0 and g['e'] == e0 for g in inter):
+                    continue                                 # 인터미디에이트 한 파동 전체일 때만
+                if ''.join(minor[x]['k'] for x in ia) == 'ABC' and ''.join(minor[x]['k'] for x in ic) == 'ABC':
+                    for (k0, ix), nk in zip(grp[q:q + 3], 'WXY'):
+                        for x in ix:
+                            if minor[x].get('xg'):
+                                minor[x] = dict(minor[x], xg=nk)
+                            else:
+                                minor[x] = dict(minor[x], k=nk)
         new = minor
     i0 = next((i for i, c in enumerate(mid) if c['e'] > L0), len(mid))
     if i0 < len(mid) and mid[i0]['s'] < L0:                  # 기준점을 가로지르는 앞 다리는 기준점에서 자름
@@ -1622,6 +1658,44 @@ def _sig_split(units, motive, pk, minbars=0):
         for x, k in zip(best, '12345' if motive else 'ABC'):
             x['k'] = k
     return best
+
+
+def _kids_valid(sub, units):
+    """하위 라벨 검사(사용자 12/7 전체 재검증): 1~5 = 2파 > 1파 시작·3파 > 1파 끝·4파 > 1파 끝(영역 침범 불가)·5파 > 3파 끝·3파 최단 아님,
+    A·B·C = C > A 끝·B ≤ A 의 161.8%, 끝난 하위 파동 끝 = 그 구간 극점(일 종가). 진행 중 마지막 파동 끝은 검사 안 함."""
+    labs = ''.join(x['k'] for x in sub)
+    if not sub[0].get('k'):
+        return True
+    d = 1 if sub[0]['up'] else -1
+    v = [d * sub[0]['pa']] + [d * x['pb'] for x in sub]
+    done = [not x['live'] for x in sub]
+    if labs[:1] == '1':
+        if labs != '12345'[:len(labs)]:
+            return False
+        if len(v) > 2 and done[1] and v[2] <= v[0]:
+            return False
+        if len(v) > 3 and done[2] and v[3] <= v[1]:
+            return False
+        if len(v) > 4 and done[3] and v[4] <= v[1]:
+            return False
+        if len(v) > 5 and done[4]:
+            if v[5] <= v[3]:
+                return False
+            l1, l3, l5 = v[1] - v[0], v[3] - v[2], v[5] - v[4]
+            if l3 < l1 and l3 < l5:
+                return False
+    elif labs[:1] == 'A' and labs in ('AB', 'ABC'):
+        if len(v) > 2 and done[1] and abs(v[2] - v[1]) > 1.618 * abs(v[1] - v[0]):
+            return False
+        if len(v) > 3 and done[2] and v[3] <= v[1]:
+            return False
+    for x in sub:
+        if x['live']:
+            continue
+        dx = 1 if x['up'] else -1
+        if any(dx * (u['pb'] - x['pb']) > 1e-9 for u in units if x['s'] <= u['s'] and u['e'] <= x['e']):
+            return False
+    return True
 
 
 def _label_kids(g, kids, minbars=0, prefer_abc=False):
@@ -1985,6 +2059,66 @@ def state_load(j):
             'wint': None if j['wint'] is None else [(w0[i], tuple(r)) for i, r in j['wint']], 'wk': wk}
 
 
+def _unsym(deg, lab):
+    imp, cor = DEG[deg]
+    return str(imp.index(lab) + 1) if lab in imp else ('ABCDEXWYZ'[cor.index(lab)] if lab in cor else None)
+
+
+def _order_fix(res, daily):
+    """마지막 순서 검사(사용자 12/7 전체 재검증): 프라이머리 한 파동 안 인터미디에이트는 그 파동의 첫 하위((1)·(A))부터 순서대로 —
+    아니면(예: 주봉 ① 안 첫 인터미디에이트가 (3)) 자리 순서대로 다시 붙이고, 3대 규칙(일 종가)을 지킬 때만 적용"""
+    lv = {d: [list(r) for r in rows] for d, rows in res}
+    P, I = lv.get('프라이머리'), lv.get('인터미디에이트')
+    if not P or not I:
+        return res
+    C = {b['time']: math.log(b['close']) for b in daily}
+    for pr in P:
+        pk = _unsym('프라이머리', pr[1])
+        if pk is None or pk not in '1234B5' or (len(pr) > 5 and pr[5] == 2):
+            continue
+        pe = daily[-1]['time'] if pr[2] else pr[0]          # 진행 중 상위 = 오늘까지(상위 끝 = 지금까지 극점이라 그 뒤 하위도 안에 있음)
+        ix = [i for i, r in enumerate(I) if r[3] >= pr[3] and r[0] <= pe and not (r[3] == pr[3] and r[0] == pe and not pr[2])]
+        if not ix or I[ix[0]][3] != pr[3] or any(len(I[i]) > 5 and I[i][5] for i in ix):
+            continue                                         # 창 앞에서 잘렸거나 안 나뉜(같은 파동) 하위는 그대로
+        if any(ix[q + 1] != ix[q] + 1 for q in range(len(ix) - 1)):
+            continue
+        ks = ''.join(_unsym('인터미디에이트', I[i][1]) or '?' for i in ix)
+        want = '12345' if pk in '135' else 'ABC'
+        live = bool(pr[2])
+        if ks == want or (live and want.startswith(ks)) or (pk in '24B' and ks in ('WXY', 'ABCDE')):
+            continue
+        if len(ix) > len(want) or (not live and len(ix) != len(want)):
+            continue
+        nk = want[:len(ix)]
+        pts = [C.get(I[ix[0]][3])] + [C.get(I[i][0]) for i in ix]
+        if None in pts:
+            continue
+        d = 1 if I[ix[0]][4] else -1
+        v = [d * x for x in pts]
+        done = [not I[i][2] for i in ix]
+        ok = all((bool(I[i][4]) == (q % 2 == 0)) == (d > 0) for q, i in enumerate(ix))
+        if nk[0] == '1':
+            ok = ok and not (len(v) > 2 and done[1] and v[2] <= v[0]) and not (len(v) > 3 and done[2] and v[3] <= v[1]) \
+                 and not (len(v) > 4 and done[3] and v[4] <= v[1]) and not (len(v) > 5 and done[4] and (v[5] <= v[3] or (v[3] - v[2] < v[1] - v[0] and v[3] - v[2] < v[5] - v[4])))
+        else:
+            ok = ok and not (len(v) > 2 and done[1] and abs(v[2] - v[1]) > 1.618 * abs(v[1] - v[0])) and not (len(v) > 3 and done[2] and v[3] <= v[1])
+        M = lv.get('마이너') or []
+        for i, k in zip(ix, nk):                             # 새 라벨과 그 안 마이너 구성이 맞아야(1·3·5 = 1~5, 2·4·B = A·B·C/W·X·Y, A·C = 둘 다)
+            if not ok:
+                break
+            mk = ''.join((r[6] if len(r) > 6 and r[6] else _unsym('마이너', r[1]) or '?') for r in M
+                         if r[3] >= I[i][3] and r[0] <= I[i][0] and not (len(r) > 6 and r[6] and r[1] not in '5CE'))
+            if not mk or mk == (_unsym('인터미디에이트', I[i][1]) or ''):
+                continue                                     # 안 나뉜 파동(같은 파동)
+            fits = ('12345', 'ABC', 'WXY') if k in 'AC' else ('12345',) if k in '135' else ('ABC', 'WXY', 'ABCDE')
+            if not any(z == mk or (I[i][2] and z.startswith(mk)) for z in fits):
+                ok = False
+        if ok:
+            for i, k in zip(ix, nk):
+                I[i][1] = sym('인터미디에이트', k)
+    return [(d, [tuple(r) for r in lv[d]]) for d, _ in res]
+
+
 def analyze(daily, long_daily=None, pins=None):
     return analyze_rest(daily, weekly_state(long_daily or daily), pins)
 
@@ -2081,6 +2215,8 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
     if not MINUTE_OUT:
         res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
+    if ORDER_FIX:
+        res = _order_fix(res, daily)
     cur = [[deg, (legs[-1][6] if legs[-1][1] in '5CE' else f"{legs[-1][6]}-{legs[-1][1]}") if len(legs[-1]) > 6 else legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
     ew = {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
     if pins:
