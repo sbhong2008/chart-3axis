@@ -993,20 +993,21 @@ window.__ewhFill();
  // 끌어 놓기(마우스·손가락, 12/2 보완): 끄는 동안 차트 전체 잡기 막(미리보기가 라벨을 다시 그려도 안 끊김), 놓을 날은 근처 같은 종류 꼭지로 자석처럼(Alt = 그 봉 그대로)
  window.__mv.drag=(m,ev)=>{if(window.__ewCut)return;
    const now=Date.now(),key=m.deg+'|'+m.e;if(lastDown&&lastDown.k===key&&now-lastDown.t<450){lastDown=null;st.sel=null;return window.__mv.del(m)}   // 두 번 누르기 = 제거
-   lastDown={k:key,t:now};
+   lastDown={k:key,t:now};const wasSel=st.sel&&st.sel.deg===m.deg&&st.sel.e===m.e,tol=ev.pointerType==='touch'?8:2;   // 이미 고른 글자를 다시 누르면(느려도) 제거 — 안내 '한 번 더 누르면 제거'와 같게
    const host=document.getElementById('chartA'),x0=ev.clientX,y0=ev.clientY;let t=null,moved=false;
    const cv=document.createElement('div');cv.style.cssText='position:absolute;inset:0;z-index:7;cursor:grabbing;touch-action:none;background:transparent';
    const g=document.createElement('div');g.style.cssText='position:absolute;top:0;bottom:0;border-left:2px dashed #4dd0e1;pointer-events:none;z-index:6;display:none';
    const dt=document.createElement('div');dt.style.cssText='position:absolute;width:11px;height:11px;border-radius:50%;border:2px solid #fff;pointer-events:none;z-index:6;display:none';
    const tg=document.createElement('div');tg.style.cssText='position:absolute;top:30px;font:600 12px system-ui;color:#0f1115;background:#4dd0e1;padding:1px 6px;border-radius:3px;pointer-events:none;z-index:6;display:none;white-space:nowrap';
    host.appendChild(g);host.appendChild(dt);host.appendChild(tg);host.appendChild(cv);try{cv.setPointerCapture(ev.pointerId)}catch(e){}window.__mv.pick(m);
-   const mv=e=>{if(Math.abs(e.clientX-x0)>2||Math.abs(e.clientY-y0)>2)moved=true;if(!moved)return;e.preventDefault();lastDown=null;const r=host.getBoundingClientRect(),x=e.clientX-r.left,lg=chA.timeScale().coordinateToLogical(x);if(lg==null)return;
+   const mv=e=>{if(Math.abs(e.clientX-x0)>tol||Math.abs(e.clientY-y0)>tol)moved=true;if(!moved)return;e.preventDefault();lastDown=null;const r=host.getBoundingClientRect(),x=e.clientX-r.left,lg=chA.timeScale().coordinateToLogical(x);if(lg==null)return;
      const i=snapI(lg,m.up,e.altKey),t0=t;t=bars[i].time;const ok=t>st.lo&&t<st.hi&&t!==m.e,xx=chA.timeScale().timeToCoordinate(t),yy=csA.priceToCoordinate(bars[i].close);
      if(ok&&t!==t0){st.hov=t;preview(pinsWith(m,t))}
      g.style.display=tg.style.display='block';g.style.left=xx+'px';g.style.borderColor=ok?'#4dd0e1':'#ef5350';tg.style.background=ok?'#4dd0e1':'#ef5350';
      if(yy!=null){dt.style.display='block';dt.style.left=(xx-7.5)+'px';dt.style.top=(yy-7.5)+'px';dt.style.background=ok?'#4dd0e1':'#ef5350'}
      tg.style.left=Math.min(r.width-110,xx+4)+'px';tg.textContent=`${m.lab} → ${t.slice(5)}${ok?'':t===m.e?' (같은 날)':' (범위 밖)'}`};
    const up=()=>{st.hov=null;window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);[g,dt,tg,cv].forEach(x=>x.remove());
+     if(!moved&&wasSel){lastDown=null;st.sel=null;return window.__mv.del(m)}
      if(!moved||!t)return refresh();
      if(t===m.e||t<=st.lo||t>=st.hi){st.msg=t===m.e?'같은 날입니다.':`범위 밖입니다(${st.lo.slice(5)} 뒤 ~ 오늘 전).`;if(st.work)preview(st.work);else unpreview();return refresh()}
      commit(pinsWith(m,t),`${m.deg} ${m.lab} ${m.e.slice(5)}→${t.slice(5)}`,[m.deg,t,m.lab],t)};
