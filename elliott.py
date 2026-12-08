@@ -865,6 +865,12 @@ ORDER_FIX = True                # 마지막 순서 검사: 프라이머리 안 �
 EXT_ANCHOR = True               # 다시 세기 상위 해석: 창 최고 종가 = 5파 끝·그 뒤 최저 종가 = C파 끝 고정(사용자 12/7 극점 원칙)
 SNAP_EXT = True                 # 일봉 창 안 프라이머리·사이클 경계 = 그 구간 일 종가 극점(아래 등급 경계로 옮김, 사용자 12/7 극점 원칙)
 FINE_SUB = True                 # 끝난 마이너 충격 안 단위 다리가 5개 미만이면 그 구간만 촘촘한 종가 지그재그로 다시 나눔(시점별 일관성)
+DEG_SHIFT = True                # 등급 기간표(사용자 12/7: 마이너 1일~수일·인터미디에이트 1주~수주·프라이머리 수개월·사이클 수년)에 맞춰 한 단계 올림 —
+                                # 주봉 첫 등급(중앙값 약 4.5개월) = 프라이머리·주봉 프라이머리(약 1.5년) = 사이클(주봉 사이클은 안 내보냄),
+                                # 일봉 다시 세기 = 프라이머리(창 전체 다시 센 파동) → 인터미디에이트(그 안 한 묶음) → 마이너(그 안 한 묶음). 계산 안 등급 이름은 그대로, 내보낼 때 바꿈
+SHIFT_OUT = {'사이클': None, '프라이머리': '사이클', '인터미디에이트': '프라이머리', '마이너': '인터미디에이트', '마이뉴트': '마이너'}
+SHIFT_IN = {'프라이머리': '인터미디에이트', '인터미디에이트': '마이너', '마이너': '마이뉴트'}
+TAIL_MID_FLOOR = 3              # DEG_SHIFT: 다시 센 프라이머리 안 인터미디에이트 끝난 파동 하한(거래일)
 TIE_X = 0.01                    # 종가 차이 1% 이내 두 꼭지 = 거의 같음 → 장중 고가·저가(꼭지 ±3봉)로 가림(사용자 12/7 레인보우로보틱스 5/13 종가 87.8만 < 2/26 88만, 장중 97.9만 > 93.4만 = 5월이 최고점)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
@@ -1284,7 +1290,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
 
     def _bx(Ux, deg, s=None, e=None):                      # 사용자 제거점 → Ux 피벗 번호
         m = {u['e']: j + 1 for j, u in enumerate(Ux)}
-        return tuple(m[b] for b, g, k in pins if (g == deg or (g, deg) == ('마이너', '마이너-')) and k == '-' and b in m and (s is None or s < b < e))   # 마이너 제거점 = 연장 표기 경계도 없앰
+        return tuple(m[b] for b, g, k in pins if (g == deg or (g, deg) in (('마이너', '마이너-'), ('마이뉴트', '마이뉴트-'))) and k == '-' and b in m and (s is None or s < b < e))   # 마이너 제거점 = 연장 표기 경계도 없앰
 
     def _pt(Ux, ref_, deg, s=None, e=None, **kw):          # 고정점 있으면 라벨까지 → 경계만 → 없이 순서로 셈(제거점은 계속 지킴 → 안 되면 무시)
         bx = _bx(Ux, deg, s, e) if pins else ()
@@ -1542,7 +1548,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 sp0, sp = sp, None                           # 사용자 고정점(마이너)이 거친 다리 경계가 아님 → 촘촘한 지그재그에 넣어 다시(12/8 레인보우로보틱스 마이너 4 끌기)
             else:
                 sp0 = None
-            if FINE_SUB and not sp and (mot or not g['up']) and not bear and not g['live'] and closes and pdeg in ('마이너', '마이너-'):
+            if FINE_SUB and not sp and (mot or not g['up']) and not bear and not g['live'] and closes and pdeg in (('마이뉴트', '마이뉴트-') if DEG_SHIFT else ('마이너', '마이너-')):
                 # 안 다리가 모자람(창 변동성이 커져 단위 다리 문턱이 커지면 작은 2·4파가 안 잡힘 — 사용자 12/7 '시계열로 계속 보정'):
                 # 그 파동 구간만 더 촘촘한 종가 지그재그로 다시 나눠 1~5(하락 조정은 A·B·C)를 셈 — 마이너 = 1일~수일(사용자 12/7)
                 fz = math.exp(abs(g['pb'] - g['pa'])) - 1
@@ -1582,7 +1588,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 c.pop('hide', None)
             return sub
         fin_ = [g for g in inter if not g['live']]
-        if TAIL_PRIM_T and fin_ and statistics.median(g['e'] - g['s'] for g in fin_) >= TAIL_PRIM_T:
+        if TAIL_PRIM_T and not DEG_SHIFT and fin_ and statistics.median(g['e'] - g['s'] for g in fin_) >= TAIL_PRIM_T:
             # 다시 센 파동이 수개월~1년(프라이머리 기간)이면 그 안 한 단계 아래를 인터미디에이트로(사용자 11/30: 한 달 넘는 파동 = 인터미디에이트 이상)
             ex = []
             for g in inter:
@@ -1599,8 +1605,21 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                        if c.get('dup') else c for c in sb]
             inter = ex
         for g in inter:
-            minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_TFLOOR, '마이너')
-        if MINOR_MAX:                                        # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C-1~4' 뒤 마지막 = 'C')
+            minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_MID_FLOOR if DEG_SHIFT else TAIL_TFLOOR, '마이너')
+        def _ext(minor, xdeg):
+            mm = []
+            for c in minor:
+                if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
+                    sb = _sub(c, TAIL_TFLOOR, xdeg + '-')
+                    banx = {b for b, g_, k_ in pins if k_ == '-' and g_ in (xdeg, xdeg + '-')}
+                    if banx and {x['e'] for x in sb[:-1]} & banx:
+                        sb = [c]
+                    if len(sb) > 1 and not any(x.get('dup') for x in sb):
+                        mm += [dict(x, xg=c['k']) for x in sb]
+                        continue
+                mm.append(c)
+            return mm
+        if MINOR_MAX and not DEG_SHIFT:                      # 마이너 = 1일~1주(사용자 11/30): 2주 넘는 마이너 파동은 그 안을 다시 나눠 연장 표기('C-1~4' 뒤 마지막 = 'C')
             mm = []
             for c in minor:
                 if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
@@ -1613,7 +1632,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                         continue
                 mm.append(c)
             minor = mm
-        if TAIL_WXY:
+        def _wxy(minor, inter):
             # 3-3-3 조정 = 콤보 W·X·Y(사용자 12/5 원칙: 마지막 마디가 3파면 콤보) — 인터미디에이트 한 파동 안 마이너가 A·B·C 이고 A·C 가 둘 다 하위 a·b·c(연장 표기)면
             grp = []
             for i3, c in enumerate(minor):
@@ -1636,7 +1655,26 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                                 minor[x] = dict(minor[x], xg=nk)
                             else:
                                 minor[x] = dict(minor[x], k=nk)
+            return minor
+        if TAIL_WXY and not DEG_SHIFT:
+            minor = _wxy(minor, inter)
         new = minor
+        if DEG_SHIFT:                                        # 인터미디에이트(계산 안 마이너) 안을 한 묶음 더 = 마이너(계산 안 마이뉴트)
+            tiny = []
+            for g in minor:
+                if g.get('dup'):                             # 인터미디에이트로 못 나눈 프라이머리 = 그 안을 바로 마이너로(인터미디에이트 = 프라이머리와 같은 파동)
+                    sb = _sub(dict(g, dup=0), TAIL_TFLOOR, '마이뉴트') if not g['live'] or g['e'] - g['s'] >= TAIL_LIVE_T else [dict(g, dup=1)]
+                    if len(sb) > 1 and ''.join(x['k'] for x in sb) == '12345' and not any(g['s'] < b_ < g['e'] for b_, g_, _ in pins if g_ == '마이뉴트'):
+                        cr_ = min(abs(x['pb'] - x['pa']) for x in sb if x['k'] in '24')   # 등급 비례: 1·3·5 안 되돌림 ≤ 2·4파 1.1배(아니면 안 나눔)
+                        if any(abs(u['pb'] - u['pa']) > 1.1 * cr_ for x in sb if x['k'] in '135' for u in units if x['s'] <= u['s'] and u['e'] <= x['e'] and u['up'] != x['up']):
+                            sb = []
+                    tiny += [dict(g, dup=1, xg=None)] if len(sb) <= 1 or any(x.get('dup') for x in sb) else sb
+                else:
+                    tiny += _sub(g, TAIL_TFLOOR, '마이뉴트')
+            if MINOR_MAX:
+                tiny = _ext(tiny, '마이뉴트')
+            if TAIL_WXY:
+                tiny = _wxy(tiny, minor)
     i0 = next((i for i, c in enumerate(mid) if c['e'] > L0), len(mid))
     if i0 < len(mid) and mid[i0]['s'] < L0:                  # 기준점을 가로지르는 앞 다리는 기준점에서 자름
         mid[i0] = dict(mid[i0], e=L0, pb=U[0]['pa'], live=False)
@@ -1648,8 +1686,13 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             low[j0] = dict(low[j0], e=L0, pb=U[0]['pa'], live=False)
             j0 += 1
         sub = []
-        for g in new:
-            sub += _label_kids(dict(g, k=g['k']), [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']])
+        if DEG_SHIFT and inter:
+            sub = tiny
+            low[:] = [dict(c, dup=1, xg=None) for c in mid[:i0]]   # 기준점 앞 = 위 등급(계산 안 마이너)과 같은 파동(안 나눔)
+            j0 = len(low)
+        else:
+            for g in new:
+                sub += _label_kids(dict(g, k=g['k']), [dict(u) for u in U if u['s'] >= g['s'] and u['e'] <= g['e']])
         low[j0:] = sub
     if inter:
         blocks = [([g], 'lab' + g.get('disp', g['k'])) for g in inter]      # 인터미디에이트 행 = 다시 센 파동 그대로
@@ -2065,6 +2108,67 @@ def _merge_par(par, jx, nr):
     par[jx + 1:jx + 1 + nr] = [m]
 
 
+def _cut_L0(rows, L0, l0low, px=None):
+    """L0 뒤 행을 뺌. L0 를 가로지르는 행: 그 행 방향과 L0(저점/고점)가 맞으면 L0 에서 끝,
+    어긋나면 앞 행 끝에서 L0 까지 같은 방향으로 더 갔을 때만(일 종가) 앞 행을 L0 까지 늘림. 그것도 아니면 None(px 없으면 L0 에서 자름)"""
+    keep = []
+    for r in rows:
+        if r[0] <= L0 and not r[2]:
+            keep.append(r)
+        elif r[3] < L0:
+            if bool(r[4]) != l0low or (not keep and px is None):
+                keep.append((L0, r[1], 0) + tuple(r[3:]))
+            elif px is None:
+                keep[-1] = (L0,) + tuple(keep[-1][1:])
+            else:
+                a_, b_ = (px(keep[-1][0]) if keep else None), px(L0)
+                if a_ is None or b_ is None or (b_ > a_ if l0low else b_ < a_):
+                    return None
+                keep[-1] = (L0,) + tuple(keep[-1][1:])
+    return keep
+
+
+def _up_cycle(res, daily, L0):
+    """DEG_SHIFT 아래에서 위로(사용자 12/6·12/8): 기준점 L0 뒤 사이클(계산 안 프라이머리) 행 = 일봉 다시 센 프라이머리(계산 안 인터미디에이트)를
+    충격(1~5)·조정(A·B·C) 묶음으로 묶은 것, 라벨 = 앞 사이클 다음 순서. L0 를 가로지르는 주봉 행은 L0 에서 끝(방향이 어긋나면 앞 행을 L0 까지)"""
+    R = dict(res)
+    P, I = R.get(WEEKLY_DEG[0]), R.get(WEEK_DEG0)
+    if P is None or not I:
+        return
+    post = [r for r in I if r[3] >= L0]
+    if not post:
+        return
+    l0low = bool(post[0][4])
+    keep = _cut_L0(P, L0, l0low, {b['time']: b['close'] for b in daily}.get)
+    if keep is None:
+        keep = _cut_L0(P, L0, l0low)
+    runs = []
+    for r in post:
+        k = _unsym(WEEK_DEG0, r[1]) or '?'
+        if not runs or (k in ('1', 'A', 'W') and _unsym(WEEK_DEG0, runs[-1][-1][1]) in ('5', 'C', 'E', 'Y', 'Z')):
+            runs.append([r])
+        else:
+            runs[-1].append(r)
+    pk = _unsym(WEEKLY_DEG[0], keep[-1][1]) if keep and keep[-1][0] == L0 else None
+    new = []
+    rel = {}
+    for run in runs:
+        imp = (_unsym(WEEK_DEG0, run[0][1]) or '') in '12345'
+        if imp:
+            k = {'2': '3', '4': '5', 'B': 'C', 'X': 'Y'}.get(pk, '1')
+            if pk in ('A', 'W') and len(run) <= 3 and ''.join(_unsym(WEEK_DEG0, r[1]) or '' for r in run) == '123'[:len(run)]:
+                k = {'A': 'B', 'W': 'X'}[pk]                # 앞 사이클 A 뒤 = B(조정): 그 안 프라이머리 1·2·3 → Ⓐ·Ⓑ·Ⓒ(지그재그, 첫 마디 = 충격)
+                for r in run:
+                    rel[r[0]] = sym(WEEK_DEG0, 'ABC'[int(_unsym(WEEK_DEG0, r[1])) - 1])
+        else:
+            k = {'1': '2', '3': '4', '5': 'A', 'A': 'B', 'B': 'C', 'W': 'X', 'X': 'Y'}.get(pk, 'A')
+        new.append((run[-1][0], sym(WEEKLY_DEG[0], k), run[-1][2], run[0][3], run[0][4]))
+        pk = k
+    if rel:
+        I[:] = [(r[0], rel[r[0]]) + tuple(r[2:]) if r[3] >= L0 and r[0] in rel else r for r in I]
+    P[:] = keep + new
+
+
 def _tail_rows(res, par, daily, jx, blocks, X, prim=(), wint=None):
     """주봉 인터미디에이트 행: 다시 센 구간 시작(L0) 뒤 행들을 묶음(조정·충격)별 한 행씩으로 바꿈 — L0 를 가로지르는 행은 L0 에서 자름"""
     L0 = daily[blocks[0][0][0]['s']]['time']
@@ -2079,6 +2183,11 @@ def _tail_rows(res, par, daily, jx, blocks, X, prim=(), wint=None):
             continue
         new = [(daily[b[-1]['e']]['time'], sym(deg, k or 'A'), int(b[-1]['live']), daily[b[0]['s']]['time'], int(b[0]['up'])) + ((2,) if k is None else ())
                for (b, _), k in zip(blocks, ks)]
+        if DEG_SHIFT:                                        # 기준점을 가로지르는 행: 방향이 맞으면 기준점에서 끝, 어긋나면 앞 행을 기준점까지(일 종가 확인)
+            l0low = bool(blocks[0][0][0]['up'])
+            keep = _cut_L0(rows, L0, l0low, {b['time']: b['close'] for b in daily}.get)
+            rows[:] = (keep if keep is not None else _cut_L0(rows, L0, l0low)) + new
+            continue
         keep = []
         for r in rows:
             if r[0] <= L0 and not r[2]:
@@ -2285,13 +2394,14 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
     res, must, wint, wk = ws['res'], ws['must'], ws['wint'], ws['wk']
     tix0 = {b['time']: i for i, b in enumerate(daily or [])}
     pz, pk = [], []                                          # (봉, 고점, 값) · (봉, 등급, 라벨)
-    for g, d_, lab, up in (pins or []):                    # 표기 '-' = 제거점(그 날 이 등급 경계 없앰), '' = 추가점(그 날 경계 새로, 표기는 규칙대로) — 사용자 12/2
+    for g, d_, lab, up in ([[SHIFT_IN.get(g, g)] + list(p[1:]) for p in (pins or []) for g in (p[0],)] if DEG_SHIFT else (pins or [])):                    # 표기 '-' = 제거점(그 날 이 등급 경계 없앰), '' = 추가점(그 날 경계 새로, 표기는 규칙대로) — 사용자 12/2
         b = tix0.get(d_)
-        if b is None or g not in ('인터미디에이트', '마이너'):
+        if b is None or g not in ('인터미디에이트', '마이너', '마이뉴트'):
             continue
         lab = lab.replace('(', '').replace(')', '')
-        if g == '마이너' and '-' in lab[1:]:
-            g, lab = '마이너-', lab.split('-')[1]
+        lab = {'①': '1', '②': '2', '③': '3', '④': '4', '⑤': '5', 'Ⓐ': 'A', 'Ⓑ': 'B', 'Ⓒ': 'C'}.get(lab, lab)
+        if g in ('마이너', '마이뉴트') and '-' in lab[1:]:
+            g, lab = g + '-', lab.split('-')[1]
         if lab != '-':
             pz.append((b, int(up), (daily[b]['close'] if CLOSE_SKEL else daily[b]['high' if up else 'low']), 2 if lab == '' else 1))
         pk.append((b, g, lab))
@@ -2350,6 +2460,8 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
                 if wint:
                     if tr:
                         _tail_rows(res, par, daily, *tr, prim=wk.get(WEEKLY_DEG[0], []), wint=wint)
+                        if DEG_SHIFT:
+                            _up_cycle(res, daily, daily[tr[1][0][0][0]['s']]['time'])
                     for r in done:
                         _merge_rows(res, wint, par, *r, prim=wk.get(WEEKLY_DEG[0], []))
                 else:
@@ -2364,17 +2476,30 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
                                 x.pop('hide', None)
                     for r in done:
                         _merge_par(P_, *r)
-        if SUBDIV and wint and lo in out and DAILY_DEG[0] in out:
+        if SUBDIV and not DEG_SHIFT and wint and lo in out and DAILY_DEG[0] in out:
             subdivide(out[lo], out[DAILY_DEG[0]], units)     # 마이뉴트가 마이너와 같으면(안 쪼개짐) 지그재그 다리로 다시 나눔
         for deg, legs in out.items():
             res.append((deg, [(daily[x['e']]['time'], sym(deg, x['k']), int(x['live']), daily[x['s']]['time'], int(x['up'])) + _extra(deg, x) for x in legs]))
-    if not MINUTE_OUT:
+    if not MINUTE_OUT and not DEG_SHIFT:
         res = [x for x in res if x[0] != '마이뉴트']        # 마이뉴트 = 하루 미만(사용자 11/30) → 일봉으로는 안 셈(계산 안에서만 단위 다리로 씀)
     res.sort(key=lambda x: ORDER.index(x[0]))
     if SNAP_EXT:
         res = _snap_ext(res, daily)
     if ORDER_FIX:
         res = _order_fix(res, daily)
+    if DEG_SHIFT:                                            # 내보낼 이름 = 한 단계 위(주봉 사이클은 안 내보냄), 표기도 그 등급 기호로
+        def _re(deg, r):
+            nd = SHIFT_OUT[deg]
+            r = list(r)
+            k = _unsym(deg, r[1])
+            if k:
+                r[1] = sym(nd, k)
+            if len(r) > 6 and r[6]:
+                k6 = _unsym(deg, r[6])
+                if k6:
+                    r[6] = sym(nd, k6)
+            return tuple(r)
+        res = [(SHIFT_OUT[deg], [_re(deg, r) for r in legs]) for deg, legs in res if SHIFT_OUT.get(deg)]
     cur = [[deg, (legs[-1][6] if legs[-1][1] in '5CE' else f"{legs[-1][6]}-{legs[-1][1]}") if len(legs[-1]) > 6 else legs[-1][1], legs[-1][3]] for deg, legs in res if legs and legs[-1][2] and not (len(legs[-1]) > 5 and legs[-1][5] == 2)]   # 숨긴(원칙대로 못 붙인) 라벨은 요약·목록에 안 씀
     ew = {'lv': [[deg, [list(x) for x in legs]] for deg, legs in res], 'cur': cur}
     if pins:
