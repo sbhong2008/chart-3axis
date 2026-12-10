@@ -873,6 +873,8 @@ SHIFT_IN = {'프라이머리': '인터미디에이트', '인터미디에이트':
 TAIL_MID_FLOOR = 3              # DEG_SHIFT: 다시 센 프라이머리 안 인터미디에이트 끝난 파동 하한(거래일)
 TIE_X = 0.01                    # 종가 차이 1% 이내 두 꼭지 = 거의 같음 → 장중 고가·저가(꼭지 ±3봉)로 가림(사용자 12/7 레인보우로보틱스 5/13 종가 87.8만 < 2/26 88만, 장중 97.9만 > 93.4만 = 5월이 최고점)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
+TAIL_A5 = True                  # 조정의 끝난 A(하락)도 하위 1~5 먼저(지그재그 5-3-5) — A·B·C(3파) 는 뒤 B 가 A 를 90%↑ 되돌린 플랫일 때만(사용자 12/10 원칙 그림)
+FLAT_B = .9                     # 플랫: B 가 A 를 90% 이상 되돌림(일반 가격)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
 
@@ -1503,7 +1505,8 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
             imp = abs(math.exp(inter[-3]['pb']) - math.exp(inter[i1]['pa'])) if i1 is not None else 0
             if imp and abs(math.exp(gA['pb']) - math.exp(gA['pa'])) >= TAIL_RETR[1] * imp:
                 kuL = [dict(u, k='') for u in units if u['s'] >= gA['s']]
-                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True) if len(kuL) >= 5 else None
+                # 상위로 올릴 하위 A·B·C = 그 등급 기간 하한(사용자 12/10: 3일 반등을 프라이머리 Ⓑ 로 세던 것 — 레인보우로보틱스 7/20~7/23)
+                sp = _parse_tail(kuL, statistics.median(abs(x['pb'] - x['pa']) for x in kuL) * 1.5, si0=0, relax=True, tfloor=TAIL_INT_FLOOR[0]) if len(kuL) >= 5 else None
                 # 등급 비례(12/6 재검증): 상위로 올라갈 하위 B = 하위 A 의 23.6%↑ 되돌림(얕은 B 를 (B) 로 올리지 않음)
                 okB = sp and len(sp) >= 4 and abs(kuL[sp[1][1] - 1]['pb'] - kuL[sp[0][1] - 1]['pb']) >= TAIL_RETR[0] * abs(kuL[sp[0][1] - 1]['pb'] - kuL[sp[0][0]]['pa'])
                 if okB and [x[2] for x in sp[:4]] == list('ABC1') and kuL[sp[2][1] - 1]['e'] == gA['e'] and (ck := _corr_kind(closes, kuL[sp[2][0]]['s'], kuL[sp[2][1] - 1]['e'])):
@@ -1517,6 +1520,14 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     g1 = _merge(rest, [len(rest)])[0]
                     g1['k'] = '1'
                     inter = inter[:-2] + gs + [g1]
+        flatA = set()
+
+        def _mark_flat(seq):                                 # 플랫 A(뒤 B 가 A 를 90%↑ 되돌림, 일반 가격) = 안이 A·B·C(3파) 그대로
+            for x, y in zip(seq, seq[1:]):
+                if x['k'] == 'A' and y['k'] == 'B' and not x['live'] \
+                        and abs(math.exp(y.get('px', y['pb'])) - math.exp(y['pa'])) >= FLAT_B * abs(math.exp(x['pb']) - math.exp(x['pa'])):
+                    flatA.add((x['s'], x['e']))
+
         def _sub(g, mb, pdeg=None):                          # 파동 g 안을 같은 규칙으로 한 묶음(1~5 또는 A·B·C)만 다시 셈 — 못 나누면 같은 파동(dup)
             ku = [dict(u, k='') for u in units if u['s'] >= g['s'] and u['e'] <= g['e']]   # 뒤집힌 가격(하락장)으로 같은 규칙
             mot = g['k'] in '135' or (g['k'] in 'AC' and bear)
@@ -1525,7 +1536,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 ku = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
                            **({'now': -u['now']} if 'now' in u else {}), **({'px': -u['px']} if 'px' in u else {})) for u in ku]
             sp = None
-            if TAIL_C5 and g['k'] == 'C' and not bear and not g['live'] and not g['up'] and len(ku) >= 5:
+            if (TAIL_C5 and g['k'] == 'C' or TAIL_A5 and g['k'] == 'A' and (g['s'], g['e']) not in flatA) and not bear and not g['live'] and not g['up'] and len(ku) >= 5:
                 # 상승장 조정의 끝난 C(하락) = 원칙상 5파(지그재그 5-3-5·플랫 3-3-5): 가격을 뒤집어 하위 1~5 먼저, 안 되면 A·B·C(콤보 Y)
                 # (사용자 12/7 레인보우로보틱스: C 안 반등이 a·b·c 'B' 로 나와 '상승이 분명한데 ABC 해석은 곤란')
                 kf = [dict(u, up=not u['up'], pa=-u['pa'], pb=-u['pb'], ca=-u.get('ca', u['pa']), cb=-u.get('cb', u['pb']),
@@ -1604,6 +1615,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 ex += [dict(c, dup=0, **({'k': '1' if c['k'] in '135' or (c['k'] in 'AC' and bear) else 'A'} if TAIL_LIVE_FIRST and c['live'] else {}))
                        if c.get('dup') else c for c in sb]
             inter = ex
+        _mark_flat(inter)
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_MID_FLOOR if DEG_SHIFT else TAIL_TFLOOR, '마이너')
         def _ext(minor, xdeg):
@@ -1661,6 +1673,7 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
         new = minor
         if DEG_SHIFT:                                        # 인터미디에이트(계산 안 마이너) 안을 한 묶음 더 = 마이너(계산 안 마이뉴트)
             tiny = []
+            _mark_flat(minor)
             for g in minor:
                 if g.get('dup'):                             # 인터미디에이트로 못 나눈 프라이머리 = 그 안을 바로 마이너로(인터미디에이트 = 프라이머리와 같은 파동)
                     sb = _sub(dict(g, dup=0), TAIL_TFLOOR, '마이뉴트') if not g['live'] or g['e'] - g['s'] >= TAIL_LIVE_T else [dict(g, dup=1)]
