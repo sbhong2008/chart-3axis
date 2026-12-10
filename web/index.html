@@ -736,6 +736,8 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShow
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab,{deg,e,lab:lx,up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
   return [...g.values()]}
 const CIRC=/([\u2460-\u2473\u24B6-\u24E9])/g;
+// 등급 이니셜(사용자 12/11): 사이클 = S-, 프라이머리 = P- (사이클 A 와 마이너 A 등 같은 글자 구분) — 인터미디에이트 (1)·마이너 1 은 괄호로 구분돼 그대로
+const DEGP={'사이클':'S','프라이머리':'P'};
 // 라벨 HTML: 원 문자는 크게, 연장 표기 구간(\u0002~\u0003, 예: 3-3·Ⓐ-(A))은 글자 전체를 작고 흐리게
 const labHtml=t=>t.split(/\u0002([^\u0003]*)\u0003/).map((x,i)=>{const h=x.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   return i%2?`<span style="font-size:.75em;opacity:.5;font-weight:500">${h}</span>`:h.replace(CIRC,'<span style="font-size:17px;line-height:1">$1</span>')}).join('');
@@ -752,14 +754,16 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     if(showSig){const sg=new Map();for(const m of mvis()){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
       const g=sg.get(k);if(m.cp)g.keep=1;if(!g.rows.some(r=>r.text===m.text))g.rows.push({text:m.text,col:m.color})}groups.push(...sg.values())}
     for(const g of waveGroups()){const rows=g.rows.filter(r=>showMinute||r.deg!=='마이뉴트');if(!rows.length)continue;
-      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:rows.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m}))})}
+      // 쌓는 순서(사용자 12/11): 고점 위 = 위에서부터 S·P·I·마이너, 저점 아래 = 반대(마이너가 봉 가까이) → 큰 등급이 항상 봉에서 가장 멀리
+      const ord=rows.slice().sort((x,y)=>DEGO.indexOf(x.deg)-DEGO.indexOf(y.deg));if(g.pos==='belowBar')ord.reverse();
+      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:ord.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg}))})}
     const items=[];
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${DEGP[r.deg]?`<span style="font-size:.75em;opacity:.85">${DEGP[r.deg]}-</span>`:''}${labHtml(r.text)}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
