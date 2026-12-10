@@ -874,6 +874,8 @@ TAIL_MID_FLOOR = 3              # DEG_SHIFT: 다시 센 프라이머리 안 인�
 TIE_X = 0.01                    # 종가 차이 1% 이내 두 꼭지 = 거의 같음 → 장중 고가·저가(꼭지 ±3봉)로 가림(사용자 12/7 레인보우로보틱스 5/13 종가 87.8만 < 2/26 88만, 장중 97.9만 > 93.4만 = 5월이 최고점)
 TAIL_C5 = True                  # 상승장 조정의 끝난 C(하락) 안 = 하위 1~5 먼저(원칙 5파), 안 되면 A·B·C(사용자 12/7 레인보우로보틱스)
 TAIL_A5 = True                  # 조정의 끝난 A(하락)도 하위 1~5 먼저(지그재그 5-3-5) — A·B·C(3파) 는 뒤 B 가 A 를 90%↑ 되돌린 플랫일 때만(사용자 12/10 원칙 그림)
+EXT_SIG = True                  # 연장 표기 판정(사용자 12/10): 긴 파동 안 움직임이 작으면(되돌림 38.2% 미만·안 상승이 같은 묶음 다른 충격파보다 작음) 한 파동으로 합침,
+                                # 크면 같은 등급 다음 파동으로 펼쳐(9마디) 상위 파동 하나에 1·3·5 연장으로 담되 3대 규칙 + 연장 파동이 가장 긴 것만, 안 되면 합침
 FLAT_B = .9                     # 플랫: B 가 A 를 90% 이상 되돌림(일반 가격)
 TAIL_LIVE_T = 3                # 새로 시작한 진행 중 마이너 파동: 3거래일 미만이면 앞 충격 마이너 파동만큼(ref) 움직여야 인정
 
@@ -1618,7 +1620,81 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
         _mark_flat(inter)
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_MID_FLOOR if DEG_SHIFT else TAIL_TFLOOR, '마이너')
+        def _sig(c, sb, sib):                                # 긴 파동 안 하위 움직임이 같은 등급 파동만큼 큰가(깊은 되돌림 + 높은 상승)
+            sz = [abs(x['pb'] - x['pa']) for x in sb]
+            cnt = [i for i, x in enumerate(sb) if x['k'] in '24B']
+            deep = any(i > 0 and sz[i] >= TAIL_RETR[1] * sz[i - 1] for i in cnt)
+            mot = max([sz[i] for i, x in enumerate(sb) if x['k'] in '135AC'] + [0.0])
+            return deep and (not sib or mot >= min(sib))
+
+        def _ok5(w):                                         # 충격 5개 = 3대 규칙(로그 가격·방향 무관)
+            d = 1 if w[0]['up'] else -1
+            sz = [d * (x['pb'] - x['pa']) for x in w]
+            if any(v <= 0 for v in (sz[0], sz[2], sz[4] if len(w) > 4 else 1)) or any(v >= 0 for v in (sz[1], sz[3] if len(w) > 3 else -1)):
+                return False
+            if d * (w[1]['pb'] - w[0]['pa']) <= 0 or (len(w) > 3 and d * (w[3]['pb'] - w[0]['pb']) <= 0):
+                return False
+            return len(w) < 5 or sz[2] >= min(sz[0], sz[4])
+
+        def _ext_imp(G, xdeg):                               # 충격 묶음(1~5) 하나: 연장 자리 정하기
+            mot = [c for c in G if c['k'] in '135']
+            cand = []
+            for c in mot:
+                if c.get('dup') or c['e'] - c['s'] <= MINOR_MAX:
+                    continue
+                sb = _sub(c, TAIL_TFLOOR, xdeg + '-')
+                if len(sb) != 5 or ''.join(x['k'] for x in sb) != '12345' or any(x.get('dup') for x in sb):
+                    continue
+                if _sig(c, sb, [abs(x['pb'] - x['pa']) for x in mot if x is not c]):
+                    cand.append((c, sb))
+            if not cand:
+                return G                                     # 안 움직임이 작음 = 한 파동(부드러운 해석)
+            longest = max(abs(x['pb'] - x['pa']) for x in mot)
+            for c, sb in cand:                               # 지금 자리에서 연장 = 가장 긴 파동
+                if abs(c['pb'] - c['pa']) >= longest - 1e-12:
+                    return [dict(x, xg=c['k']) if x is c else x for x in G for x in ([x] if x is not c else [dict(y, xg=c['k']) for y in sb])]
+            if len(G) == 5 and ''.join(x['k'] for x in G) == '12345' and len(cand) == 1:
+                c, sb = cand[0]                              # 9마디로 펼쳐 1·3·5 연장 자리 다시 고르기
+                L = [y for x in G for y in (sb if x is c else [x])]
+                for e in (0, 2, 4):
+                    parts = [[L[i]] for i in range(e)] + [L[e:e + 5]] + [[L[i]] for i in range(e + 5, 9)]
+                    w = [dict(_merge(p, [len(p)])[0], k='12345'[t]) for t, p in enumerate(parts)]
+                    xw = parts[e]
+                    xs = [dict(_merge([y], [1])[0], k='12345'[t]) for t, y in enumerate(xw)]
+                    if all(not y['live'] for y in L[:-1]) and _ok5(w) and _ok5(xs) \
+                            and abs(w[e]['pb'] - w[e]['pa']) >= max(abs(w[t]['pb'] - w[t]['pa']) for t in (0, 2, 4)) - 1e-12 \
+                            and all((max if w[t]['up'] else min)(y['pb'] for y in parts[t]) == w[t]['pb'] for t in range(5)):
+                        out = []
+                        for t, p in enumerate(parts):
+                            if t == e:
+                                out += [dict(y, k='12345'[u], xg='12345'[e], dup=0) for u, y in enumerate(p)]
+                            else:
+                                out.append(dict(w[t], dup=0))
+                        return out
+            return G                                         # 연장 자리가 안 맞음 = 한 파동(합침)
+
         def _ext(minor, xdeg):
+            if EXT_SIG:
+                mm, i = [], 0
+                while i < len(minor):
+                    c = minor[i]
+                    if c['k'] == '1' and not c.get('dup'):
+                        j = i + 1
+                        while j < len(minor) and j - i < 5 and minor[j]['k'] == '12345'[j - i] and not minor[j].get('dup'):
+                            j += 1
+                        mm += _ext_imp(minor[i:j], xdeg)
+                        i = j
+                        continue
+                    if not c.get('dup') and c['k'] not in '12345' and c['e'] - c['s'] > MINOR_MAX:
+                        sb = _sub(c, TAIL_TFLOOR, xdeg + '-')   # 조정: 안 되돌림이 깊을 때만 나눠 표기(얕으면 한 파동)
+                        banx = {b for b, g_, k_ in pins if k_ == '-' and g_ in (xdeg, xdeg + '-')}
+                        if len(sb) > 1 and not any(x.get('dup') for x in sb) and not (banx and {x['e'] for x in sb[:-1]} & banx) and _sig(c, sb, None):
+                            mm += [dict(x, xg=c['k']) for x in sb]
+                            i += 1
+                            continue
+                    mm.append(c)
+                    i += 1
+                return mm
             mm = []
             for c in minor:
                 if not c.get('dup') and c['e'] - c['s'] > MINOR_MAX:
