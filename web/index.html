@@ -736,11 +736,13 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShow
       if(t){add(t,up?'aboveBar':'belowBar',deg,lab,{deg,e,lab:lx,up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
   return [...g.values()]}
 const CIRC=/([\u2460-\u2473\u24B6-\u24E9])/g;
+// 원 문자는 글꼴 안 글자가 작아 안 보임(사용자 12/11) → 원은 테두리로 그리고 안 글자는 보통 굵은 글자로
+const circTxt=c=>{const u=c.codePointAt(0);return u<=0x2473?String(u-0x245F):u<=0x24CF?String.fromCharCode(65+u-0x24B6):String.fromCharCode(97+u-0x24D0)};
 // 등급 이니셜(사용자 12/11): 사이클 = S-, 프라이머리 = P- (사이클 A 와 마이너 A 등 같은 글자 구분) — 인터미디에이트 (1)·마이너 1 은 괄호로 구분돼 그대로
 const DEGP={'사이클':'S','프라이머리':'P'};
 // 라벨 HTML: 원 문자는 크게, 연장 표기 구간(\u0002~\u0003, 예: 3-3·Ⓐ-(A))은 글자 전체를 작고 흐리게
 const labHtml=t=>t.split(/\u0002([^\u0003]*)\u0003/).map((x,i)=>{const h=x.replace(/&/g,'&amp;').replace(/</g,'&lt;');
-  return i%2?`<span style="font-size:.75em;opacity:.5;font-weight:500">${h}</span>`:h.replace(CIRC,'<span style="font-size:17px;line-height:1">$1</span>')}).join('');
+  return i%2?`<span style="font-size:.75em;opacity:.5;font-weight:500">${h}</span>`:h.replace(CIRC,c=>`<span style="display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;border:1.6px solid currentColor;border-radius:50%;font-size:13px;font-weight:700;line-height:1;vertical-align:middle;box-sizing:border-box">${circTxt(c)}</span>`)}).join('');
 const ovs=[];
 function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.style.position='relative';
   const lay=document.createElement('div');lay.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3';host.appendChild(lay);
