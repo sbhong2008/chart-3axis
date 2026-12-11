@@ -12,6 +12,7 @@
 1→2→3→4→5→A→B→C 순서(방향 d = 1파 방향)를 지키는 해석 중 점수가 가장 높은 것을 빔 탐색으로 고른다.
 """
 import copy
+import sys
 import math
 import statistics
 
@@ -1377,8 +1378,12 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                     g1.update(k=gL['k'], live=False)
                     rest = [u for u in U if u['s'] >= e5]
                     g2 = _merge(rest, [len(rest)])[0]
-                    g2['k'] = {'1': '2', '3': '4', '5': 'A'}[gL['k']]
-                    inter = inter[:-1] + [g1, g2]
+                    nk = {'1': '2', '3': '4', '5': 'A'}.get(gL['k'])
+                    if nk is None:                           # 방어(사용자 12/11): 하락장 문법에서 진행 중 상위 'B' 등 매핑 밖 라벨 → 이 꼬리 다시 나누기만 건너뜀(065680 2026-02-02 KeyError)
+                        sys.stderr.write(f"[elliott 경고] _tail_full: 진행 중 상위 라벨 {gL['k']!r} 매핑 없음 — 끝 구간 다시 나누기 건너뜀\n")
+                    else:
+                        g2['k'] = nk
+                        inter = inter[:-1] + [g1, g2]
                 elif TAIL_CORR_END and sp:
                     # 하위 1~5 뒤 A·B·C 까지 끝나고 새 1파(뒤는 숫자만)가 인정됐으면 = 상위 충격 5파 끝 → 하위 A·B·C = 상위 조정, 새 1파 = 다음 상위 파동
                     # (사용자 12/5 전력기기 섹터: KBI메탈 등 −50% A·B·C 뒤 반등을 상위 (5) 안 '3' 으로 세던 것)

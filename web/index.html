@@ -116,6 +116,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
     <span>▲★3/▲2 상승 돌파 · ▲투매 = 하단 이탈+거래량(역발상 매수) · ▼꺾임 = 과열 추세 꺾임 · ▼경고 = 고점 다이버전스 · ■분산 = 고점 대량 매도 · ■매집 = 저점 대량 매수</span>
     <span>차트패턴(검증 대상, 자동 탐지): ABCD·하모닉(가틀리·뱃·버터플라이·크랩)·사이퍼·쓰리 드라이브·헤드앤숄더(↑ = 역)·삼각형 — 연두(상승)·분홍(하락) 점선 = 최근 3개 꼭지, 신호 = 패턴을 알 수 있는 첫날(꼭지 확정·목선·변 이탈), 끝 글자 ✓ 엘리엇 파동 끝과 일치 · △ 부분(한 파동 되돌림 자리) · ✕ 불일치</span>
     <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
+    <span style="color:#ffd54f">과거 라벨은 이후 가격으로 재계산됨. 그날 신호의 21%만 현재 화면에 남음(63종목 검증) · <b>잠정</b>(점선·흐림) = 라벨 유지 마이너 17·인터미디에이트 13영업일 미만 또는 진행 중 · 점선 가로선 = 진행 중 파동 해석 무효 가격 · ◇ = 차트패턴 꼭지</span>
     <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · 맨 오른쪽 글자 = 진행 중 파동): <span id="degsel"></span></span>
     <span>조짐(오닐): <i class="sw" style="background:#ffd600"></i>노랑·■처닝 = 상승 고점권에서 1~3일 거래량 증가인데 가격 제자리(−1~+0.5%) · <i class="sw" style="background:#ff9800"></i>주황 = 분산일(0.2%↓ 하락 + 전일보다 거래 많음, 처닝 중이면 진주황) · <i class="sw" style="background:#ff1744"></i>빨강·▼대분산 = 처닝 뒤 10일 안 장중 신고가인데 전일보다 낮게 마감(대규모 분산) · ■분산일5 = 4주 안 분산일 5회 · 헤더 '분산일 n/4주' 3회↑ 노랑(보유 재평가) · ●과열 = 20일 +20% 급등 뒤 3배 거래 클라이맥스 · ▼공매 = 공매도 비중 급증(40일 평균+2σ·1.25배↑, 미국 FINRA·국내 KRX, 최근 6개월)</span>
   </div>
@@ -574,6 +575,12 @@ const base={autoSize:true,layout:{background:{color:'#0f1115'},textColor:'#9aa1a
   grid:{vertLines:{color:'#181b22'},horzLines:{color:'#181b22'}},
   rightPriceScale:{borderColor:'#2a2e38',minimumWidth:70},timeScale:{borderColor:'#2a2e38'},crosshair:{mode:0}};
 const mk=(id,extra={})=>LW.createChart(document.getElementById(id),{...base,...extra});
+// 가격 축 눈금이 아래 ADX·거래량 영역까지 이어지지 않게(사용자 12/11): 그 높이만큼 오른쪽 축을 배경색으로 가림(한 차트 안 별도 축이라 LW 4.2 에는 축 범위 옵션 없음)
+function axisMask(ch,id,getB){const host=document.getElementById(id);if(getComputedStyle(host).position==='static')host.style.position='relative';
+  const m=document.createElement('div');m.style.cssText='position:absolute;right:0;pointer-events:none;z-index:2;background:#0f1115;border-left:1px solid #2a2e38;border-top:1px solid #2a2e38';host.appendChild(m);
+  const upd=()=>{const w=ch.priceScale('right').width(),H=host.clientHeight-ch.timeScale().height(),b=getB();
+    m.style.width=w+'px';m.style.top=Math.round(H*(1-b))+'px';m.style.height=Math.round(H*b)+'px'};
+  new ResizeObserver(upd).observe(host);ch.timeScale().subscribeVisibleLogicalRangeChange(()=>requestAnimationFrame(upd));setTimeout(upd,0);return upd}
 function addBg(ch){const s=ch.addHistogramSeries({priceScaleId:'bg',priceLineVisible:false,lastValueVisible:false});
   ch.priceScale('bg').applyOptions({scaleMargins:{top:0,bottom:0},visible:false});
   s.setData(bars.map((b,i)=>({time:b.time,value:1,color:bgColor(i)})));}
@@ -588,7 +595,7 @@ const volColor=i=>{if(bigd[i])return'#ff1744';if(churn[i]&&dday[i])return'#ff6d0
 function hover(ch,el){ch.subscribeCrosshairMove(p=>{const i=p.logical;if(i!=null&&i>=0&&i<N)el.textContent=fmt(Math.round(i))});}
 
 // ---------- A: 통합 오버레이 ----------
-var csA,chA;{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=candles(ch);
+var csA,chA,aBot=.38;{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=candles(ch);
  ch.priceScale('right').applyOptions({scaleMargins:{top:.12,bottom:.38}});   // 위 12% = 파동 라벨 자리
  // (1) 부호 ADX 띠: +DI 우세면 위(+), −DI 우세면 아래(−) → 캔들 방향과 같이 움직임
  // DI 차이가 10 이상이면 ±ADX 그대로, 작으면 0 쪽으로 비례 축소 (교차 시 수직 점프 방지)
@@ -605,13 +612,13 @@ var csA,chA;{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=candles(ch);
    return a<20?'rgba(160,160,160,.55)':u?(a>=25?'rgba(0,230,118,.95)':'rgba(0,230,118,.5)'):(a>=25?'rgba(255,82,82,.95)':'rgba(255,82,82,.5)');};
  const rib=ch.addLineSeries({lineWidth:5,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,visible:false});
  rib.setData(mid.map((v,i)=>v==null?null:{time:bars[i].time,value:v,color:rCol(i)}).filter(Boolean));
- const setMode=m=>{const strip=m==='strip';sL.applyOptions({visible:strip});rib.applyOptions({visible:!strip});
+ const setMode=m=>{const strip=m==='strip';aBot=strip?.38:.2;window.__maskA&&window.__maskA();sL.applyOptions({visible:strip});rib.applyOptions({visible:!strip});
    ch.priceScale('right').applyOptions({scaleMargins:{top:.03,bottom:strip?.38:.2}});
    ch.priceScale('adx').applyOptions({scaleMargins:{top:.63,bottom:.18},visible:false});
    document.querySelectorAll('.amode').forEach(b=>b.classList.toggle('on',b.dataset.m===m));};
  document.querySelectorAll('.amode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));setMode('strip');
  const v=ch.addHistogramSeries({priceScaleId:'vol',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'volume'}});
- ch.priceScale('vol').applyOptions({scaleMargins:{top:.84,bottom:0},visible:false});
+ ch.priceScale('vol').applyOptions({scaleMargins:{top:.84,bottom:0},visible:false});window.__maskA=axisMask(ch,'chartA',()=>aBot);
  v.setData(bars.map((b,i)=>({time:b.time,value:b.volume,color:volColor(i)})));
  hover(ch,document.getElementById('infoA'));}
 
@@ -718,9 +725,9 @@ function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){
 // 켠 등급 중 이 종목에 있는 것: 한 등급만 = 그 등급에 해당하는 것 모두(연장 표기 포함 — 안 쪼개진 파동은 위 등급 글자, 12/7 '5 → 4' 순서 오류로 되돌림), 여러 등급 = 가장 큰 등급 중심(아래 등급 연장 표기 숨김·선 가늘고 흐리게, 사용자 12/7)
 const degShown=()=>{const on=degOn();return DEGO.filter(d=>on.has(d)&&(ew?.lv||[]).some(x=>x[0]===d&&x[1].length))};
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShown(),solo=shown.length===1,top=shown[0];
-  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m})};   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
+  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e))})};let cur_e='';   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;let prev=null;
-    for(const [e,lab0,live,st,up,dup,xg] of legs){const lx=xg?('5CE'.includes(lab0)?xg:`${xg}-${lab0}`):lab0,lab=lx.includes('-')?`\u0002${lx}\u0003`:lx;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
+    for(const [e,lab0,live,st,up,dup,xg] of legs){cur_e=e;const lx=xg?('5CE'.includes(lab0)?xg:`${xg}-${lab0}`):lab0,lab=lx.includes('-')?`\u0002${lx}\u0003`:lx;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
       // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
       //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
@@ -758,14 +765,14 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     for(const g of waveGroups()){const rows=g.rows.filter(r=>showMinute||r.deg!=='마이뉴트');if(!rows.length)continue;
       // 쌓는 순서(사용자 12/11): 고점 위 = 위에서부터 S·P·I·마이너, 저점 아래 = 반대(마이너가 봉 가까이) → 큰 등급이 항상 봉에서 가장 멀리
       const ord=rows.slice().sort((x,y)=>DEGO.indexOf(x.deg)-DEGO.indexOf(y.deg));if(g.pos==='belowBar')ord.reverse();
-      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:ord.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg}))})}
+      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:ord.map(r=>({text:r.text,col:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov}))})}
     const items=[];
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;
       const el=document.createElement('div');
       el.style.cssText=`position:absolute;font:600 ${gr.wave?12:11}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${DEGP[r.deg]?`<span style="font-size:.75em;opacity:.85">${DEGP[r.deg]}-</span>`:''}${labHtml(r.text)}${pm(r)}</div>`).join('');
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}${r.prov?';opacity:.5':''}">${DEGP[r.deg]?`<span style="font-size:.75em;opacity:.85">${DEGP[r.deg]}-</span>`:''}${labHtml(r.text)}${r.prov?'<small style="font-size:.68em;font-weight:500"> 잠정</small>':''}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
       if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].col}`;lay.appendChild(dot)}
@@ -792,11 +799,17 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
           el.innerHTML=`${PT.k} ${PT.wk}주 −${PT.dp}% · ${PT.stg}번째 바닥<br><span style="color:#e0f7fa">피벗 ${fmtP(PT.pv)} · ${PT.st}${PT.gap!=null?` (${PT.gap}% 남음)`:''}</span>`;
           lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;
           items.push({el,pri:1.5,left:Math.max(0,Math.min(W-w,cx-w/2)),top:y1-h-6,w,h,up:true})}}}
+    if(ser===csA)for(const c of CONF){const a=snapT(c.from),z=snapT(c.d);if(!a||!z)continue;   // 해석 충돌 구간(같은 날 매수형·매도형 라벨이 함께 확정)
+      let x1=ch.timeScale().timeToCoordinate(a),x2=ch.timeScale().timeToCoordinate(z);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W)continue;
+      const bd=document.createElement('div');bd.style.cssText=`position:absolute;left:${x1-2}px;top:0;width:${Math.max(4,x2-x1+4)}px;bottom:0;background:rgba(255,193,7,.08);border-left:1px dashed rgba(255,193,7,.5);border-right:1px dashed rgba(255,193,7,.5)`;lay.appendChild(bd);
+      const el=document.createElement('div');el.style.cssText='position:absolute;font:600 11px/1.2 system-ui,sans-serif;background:rgba(15,17,21,.85);border:1px solid rgba(255,193,7,.6);border-radius:3px;padding:0 3px;white-space:nowrap;color:#ffc107';
+      el.textContent='해석 충돌';el.title=`${c.d} 같은 날 확정: ${c.txt}`;lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight;
+      items.push({el,pri:2.4,keep:1,left:Math.max(0,Math.min(W-w,x2-w/2)),top:2,w,h,up:false})}
     if(cpOn()&&ser===csA){const cg=new Map();
       for(const x of cpLast()){const nm=CPN[x.k]||[];
         x.pts.forEach(([t,v],q)=>{const lab=nm[q];if(!lab)return;const tt=snapT(t);if(!tt)return;
           const nb=[x.pts[q-1],x.pts[q+1]].filter(Boolean).map(p=>p[1]),hiP=nb.every(u=>v>=u),k=tt+'|'+hiP;
-          if(!cg.has(k))cg.set(k,{tt,hiP,rows:[]});const g=cg.get(k),tx=lab+(q===x.pts.length-1?` ${x.k}`:''),col=x.up?'#81c784':'#ef9a9a';
+          if(!cg.has(k))cg.set(k,{tt,hiP,rows:[]});const g=cg.get(k),tx='◇'+lab+(q===x.pts.length-1?` ${x.k}`:''),col=x.up?'#81c784':'#ef9a9a';
           if(!g.rows.some(r=>r.tx===tx))g.rows.push({tx,col})})}
       for(const g of cg.values()){const xx=ch.timeScale().timeToCoordinate(g.tt),b=bars[dayIdx.get(g.tt)];if(xx==null||xx<0||xx>W||!b)continue;
         const yy=ser.priceToCoordinate(g.hiP?b.high:b.low);if(yy==null)continue;
@@ -843,26 +856,45 @@ function cpLines(){cpSer.forEach(x=>chA.removeSeries(x));cpSer=[];if(!cpOn())ret
     if(x.neck){const [[t0,v0],[t1,v1]]=x.neck,i0=dayIdx.get(snapT(t0)),i1=dayIdx.get(snapT(t1)),i2=dayIdx.get(snapT(x.d));   // 목선 = 두 목 꼭지를 지나 신호 날까지 연장
       if(i0!=null&&i1!=null&&i2!=null&&i1>i0)put([[t0,v0],[t1,v1],[x.d,v1*Math.pow(v1/v0,(i2-i1)/(i1-i0))]],col,1,1)}
     for(const ln of (x.lines||[]))put(ln,col,1,1)}}
-let ewLines=[];
-function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];if(ewOpt('ewLineOff'))return;const on=degOn(),shown=degShown(),top=shown[0];
+let ewLines=[],ewPL=[];
+function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];ewPL.forEach(x=>csA.removePriceLine(x));ewPL=[];if(ewOpt('ewLineOff'))return;const on=degOn(),shown=degShown(),top=shown[0];
   for(const [deg,legs] of (ew?.lv||[])){if(!on.has(deg))continue;const pts=new Map();
-    const put=(t,up)=>{if(!t||t<firstT)return;const tt=snapT(t);if(!tt)return;const b=bars[dayIdx.get(tt)];pts.set(tt,up?b.high:b.low)};
-    legs.forEach(([e,lab,live,st,up],k)=>{if(k===0)put(st,!up);put(e,!!up)});   // 시작점(첫 파동) + 각 파동 끝점(진행 중이면 지금까지의 극점)
-    const data=[...pts].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,value])=>({time,value}));if(data.length<2)continue;
+    const put=(t,up,pv)=>{if(!t||t<firstT)return;const tt=snapT(t);if(!tt)return;const b=bars[dayIdx.get(tt)];pts.set(tt,{v:up?b.high:b.low,pv})};
+    legs.forEach(([e,lab,live,st,up],k)=>{if(k===0)put(st,!up,false);put(e,!!up,PROV.has(deg+'|'+e))});   // 시작점(첫 파동) + 각 파동 끝점(진행 중이면 지금까지의 극점), pv = 그 점에서 끝나는 구간이 잠정
+    const data=[...pts].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,o])=>({time,value:o.v,pv:o.pv}));if(data.length<2)continue;
     const big=DEG_BIG.includes(deg);
     const sub=shown.length>1&&deg!==top;   // 여러 등급: 아래 등급 선은 가늘고 흐리게
-    const ln=chA.addLineSeries({color:sub?DEGC[deg]+'80':DEGC[deg],lineWidth:sub?1:(big||shown.length>1)?3:2,lineStyle:deg==='마이뉴트'?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
-    ln.setData(data);ewLines.push(ln);}}
-const applyWaves=()=>{const ms=mvis().map(m=>({...m,text:''})).sort((a,b)=>a.time<b.time?-1:1);   // 표식은 모양만, 글자는 덮개 층(waveOverlay)이 겹침 없이 그림
+    for(let i=1;i<data.length;){const pv=data[i].pv;let j=i;while(j+1<data.length&&data[j+1].pv===pv)j++;   // 같은 상태 구간끼리 한 선(잠정 = 점선·흐림, 사용자 12/11)
+      const ln=chA.addLineSeries({color:(sub||pv)?DEGC[deg]+'80':DEGC[deg],lineWidth:sub?1:(big||shown.length>1)?3:2,lineStyle:(pv||deg==='마이뉴트')?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+      ln.setData(data.slice(i-1,j+1).map(({time,value})=>({time,value})));ewLines.push(ln);i=j+1}
+    const lg=xCol(legs),iv=invalOf(lg),L=lg[lg.length-1];   // 진행 중 파동 해석 무효 가격(점선 가로선)
+    if(iv&&iv[0]!=null&&L[5]!==2)ewPL.push(csA.createPriceLine({price:iv[0],color:DEGC[deg],lineStyle:2,lineWidth:1,axisLabelVisible:true,title:`무효 ${L[1]}(${iv[1]})`}))}}
+const applyWaves=()=>{calcProv();const ms=mvis().map(m=>({...m,text:''})).sort((a,b)=>a.time<b.time?-1:1);   // 표식은 모양만, 글자는 덮개 층(waveOverlay)이 겹침 없이 그림
   patLines();cpLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
 waveOverlay(chA,csA,'chartA');
 window.__applyWaves=applyWaves;
 // 파동 시점 되감기: 그날까지 자료만으로 센 파동 기록(data/eh/<f>.json, 지수·섹터지수·대장주 = 1년치 다시 세기, 그 밖 = 매일 쌓임) — 슬라이더로 넘겨 봄
 const EW0=ew,EWH=[];let ewhI=0;window.__ewCut=null;
+// 잠정 라벨(사용자 12/11 — 66종목 검증: 라벨 유지 평균 마이너 17·인터미디에이트 13영업일): 파동 기록(EWH)에서 그 라벨(끝 날짜·글자·방향)이
+// 연속으로 나타난 지 N영업일 미만이면 잠정, 기록 시작부터 있어 나타난 날을 모르면 끝 날짜부터 N영업일 미만일 때만 잠정, 진행 중 파동은 모두 잠정
+const PROV_N={'마이너':17,'인터미디에이트':13};let PROV=new Set(),CONF=[];
+const rowKey=r=>r[0]+'|'+r[1]+'|'+(r[6]||'')+'|'+(r[4]?1:0);
+function calcProv(){PROV=new Set();CONF=[];const D=window.__ewCut||bars[bars.length-1].time,ti=d=>dayIdx.get(snapT(d)),iD=ti(D)??bars.length-1;
+  const recs=EWH.filter(x=>x.d<D).map(x=>({d:x.d,lv:x.lv}));recs.push({d:D,lv:ew?.lv||[]});
+  const sets=recs.map(x=>{const m={};for(const [g,R] of x.lv)m[g]=new Set(R.filter(r=>!r[2]).map(rowKey));return m});
+  for(const [g,R] of (ew?.lv||[])){const N=PROV_N[g];
+    for(const r of R){const key=g+'|'+r[0];if(r[2]){PROV.add(key);continue}if(!N)continue;
+      const k=rowKey(r);let j=recs.length-1;while(j>0&&sets[j-1][g]?.has(k))j--;
+      const ia=j>0?ti(recs[j].d):ti(r[0]);if(ia!=null&&iD-ia<N)PROV.add(key)}}
+  // 해석 충돌: 이웃한 두 기록 사이 새로 끝난 마이너 파동에 매수형(2·4·C 저점 끝)과 매도형(5 고점 끝)이 함께 나옴
+  for(let j=1;j<recs.length;j++){const pv=sets[j-1]['마이너'];if(!pv)continue;
+    const R=((recs[j].lv.find(x=>x[0]==='마이너')||[])[1]||[]).filter(r=>!r[2]&&!pv.has(rowKey(r)));
+    const b=R.filter(r=>'24C'.includes(keyOf(r[1]))&&!r[4]),s_=R.filter(r=>keyOf(r[1])==='5'&&r[4]);
+    if(b.length&&s_.length){const all=[...b,...s_];CONF.push({d:recs[j].d,from:all.map(r=>r[0]).sort()[0],txt:all.map(r=>`${r[6]?r[6]+'-':''}${r[1]} ${r[0].slice(5)}`).join(', ')})}}}
 const ewhLoad=j=>{const T=j.r||[],last=bars[bars.length-1].time;
   for(const [ds,D] of j.h){const lv=D.map(([g,R])=>{const rows=[];for(let k=0;k<R.length;k+=2)for(let t=0;t<R[k+1];t++)rows.push(T[R[k]+t]);return[g,rows]});   // 행 표 + 연속 구간
     for(const d of ds)if(d<last)EWH.push({d,lv:lv.map(([g,rows])=>[g,rows.map(r=>r[0]===0?[d,...r.slice(1)]:r)])})}   // 진행 중 행 끝 0 = 그날
-  EWH.sort((a,b)=>a.d<b.d?-1:1);ewhI=EWH.length;window.__ewhFill()};
+  EWH.sort((a,b)=>a.d<b.d?-1:1);ewhI=EWH.length;window.__ewhFill();applyWaves();tsum()};
 if(CUR?.f)fetch(`${DATA}eh/${CUR.f}.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>j?.h&&ewhLoad(j)).catch(()=>{});
 window.__ewhFill=()=>{const slot=document.getElementById('ewhSlot');if(!slot||!EWH.length)return;
   const lab=()=>ewhI>=EWH.length?'오늘':EWH[ewhI].d;
@@ -1032,6 +1064,12 @@ function keyOf(sym){const c='ⒶⒷⒸⒹⒺⓍⓌⓎⓏ'.indexOf(sym);if(c>=0)r
 function xCol(rows){const o=[];for(const r of rows){const x=r[6];if(!x){o.push(r);continue}const L=o[o.length-1];
   if(L&&L.__x===x&&!L.__done){L[0]=r[0];L[2]=r[2];L.__sub='5CE'.includes(r[1])?'':`${x}-${r[1]}`;if(r[2])L.__live=1;continue}
   const n=[r[0],x,r[2],r[3],r[4],r[5]];n.__x=x;n.__sub='5CE'.includes(r[1])?'':`${x}-${r[1]}`;o.push(n)}return o}
+// 진행 중 파동의 해석 무효 가격(이 가격을 넘으면 지금 해석이 깨짐): 1 = 1파 시작, 2 = 1파 시작, 3 = 2파 끝, 4 = 1파 끝, 5 = 4파 끝, A = A 시작(앞 파동 끝), B = A 시작, C = B 끝 — 장중 고가·저가
+function invalOf(legs){const L=legs[legs.length-1];if(!L||!L[2])return null;const k=keyOf(L[1]),u=!!L[4];
+  const px=(d,hi)=>{const t=snapT(d);if(!t)return null;const b=bars[dayIdx.get(t)];return hi?b.high:b.low};const g=i=>legs[legs.length-1-i];
+  if(k==='1')return[px(L[3],!u),'1파 시작'];if(k==='2')return g(1)?[px(g(1)[3],u),'1파 시작']:null;if(k==='3')return[px(L[3],!u),'2파 끝'];
+  if(k==='4')return g(3)?[px(g(3)[0],!u),'1파 끝']:null;if(k==='5')return[px(L[3],!u),'4파 끝'];
+  if(k==='A')return[px(L[3],!u),'A 시작'];if(k==='B')return g(1)?[px(g(1)[3],u),'A 시작']:null;if(k==='C')return[px(L[3],!u),'B 끝'];return null}
 function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=bars.length-1,P=x=>fmtP(x);
   const px=(d,low)=>{const t=snapT(d);if(!t)return null;const b=bars[dayIdx.get(t)];return low?b.low:b.high};
   const lv=Object.fromEntries((ew?.lv||[]).map(([d,l])=>[d,xCol(l)]));
@@ -1054,26 +1092,16 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
     if(imp&&'35'.includes(k)&&legs.length>=3){const c=legs[legs.length-2],a=legs[legs.length-3],cu=!!c[4];
       const A0=px(a[3],!cu),A1=px(a[0],cu),C1=px(c[0],!cu),ta=dIdx(a[0])-dIdx(a[3]),tc=dIdx(c[0])-dIdx(c[3]);
       if(A0&&A1&&C1&&ta>0){const dp=Math.abs(C1-A1)/Math.abs(A1-A0),tm=tc/ta;
-        if(dp<.236&&tm<.2){sh=`앞 ${+k-1}파 조정이 얕고 짧음(${(dp*100).toFixed(0)}%·기간 ${(tm*100).toFixed(0)}%) — 조정 미완 가능, ${k}파 확인 늦춤`;eBull=false}}}
+        if(dp<.236&&tm<.2){sh=`앞 ${+k-1}파 조정이 얕고 짧음(${(dp*100).toFixed(0)}%·기간 ${(tm*100).toFixed(0)}%) — 조정 미완 가능, ${k}파 해석 보류`;eBull=false}}}
     if(imp&&'24'.includes(k)&&legs.length>=2){const a=legs[legs.length-2],A0=px(a[3],!lu),A1=px(a[0],lu),i0=dIdx(st);
       if(A0&&A1&&i0!=null){let ex=lu?-Infinity:Infinity;for(let i=i0;i<=N;i++)ex=lu?Math.max(ex,bars[i].high):Math.min(ex,bars[i].low);
         const dp=Math.abs(ex-A1)/Math.abs(A1-A0);
-        if(dp<.236)sh=`${k}파 조정 아직 얕음(${(dp*100).toFixed(0)}%) — 23.6~38.2% 가격 조정이나 기간 조정이 더 나올 수 있어 ${trendUp?`${+k+1}파 진입 서두르지 않기`:`${+k+1}파 하락 재개 판단 늦춤`}`}}
-    if(imp&&trendUp){
-      if(k==='1'){m='새 상승 1파 초기 — 2파 눌림이 1파 시작가 위에서 멈추는지 확인 후 진입 검토';r=['1파 시작',ref(0,true)];tone='g'}
-      if(k==='2'){m='상승 1파 뒤 2파 눌림 — 1파 시작가를 지키면 3파 대기(가장 흔한 진입 자리)';r=['1파 시작',ref(1,true)];tone='g'}
-      if(k==='3'){m='상승 3파 진행 — 추세 동참 구간';r=['2파 저점',ref(0,true)];tone='g'}
-      if(k==='4'){m='상승 4파 조정 — 1파 고점 위에서 멈추면 5파 대기';r=['1파 고점',legs[legs.length-4]?px(legs[legs.length-4][0],false):null]}
-      if(k==='5'){m='상승 5파 — 막바지, 신규 매수 자제·이익 관리'}}
-    else if(imp){m=k==='2'||k==='4'?`하락 추세 속 ${k}파 반등 — 반등 매도·관망(매수 자리 아님)`:`하락 ${k}파 진행 — 매수 금지, 관망`;tone='r';
-      if(k==='2')r=[`1파 시작(${u?'위로':'아래로'} 가면 해석 무효)`,ref(1,!u)];if(k==='4'&&legs[legs.length-4])r=[`1파 끝(${u?'위로':'아래로'} 가면 해석 무효)`,px(legs[legs.length-4][0],!u)]}
-    else if(u){m=k==='B'?'하락 중 B 반등 — 끝나면 C 하락 가능, 신규 매수 보류':k==='A'?'하락 뒤 반등 A — 반등의 성격 확인 전 관망':k==='C'?'반등 마지막 C — 끝나면 하락 재개 가능, 추격 매수 자제':'조정 반등 — 관망';tone='r';
-      if(k==='B')r=['A 시작(넘으면 해석 변경)',ref(1,false)]}
-    else{m=k==='A'?'상승 뒤 조정 A — 매수 보류':k==='B'?'반등 중 눌림 B — C 반등 여부 관찰':k==='C'?'조정 마지막 C 하락 — 5개 완료·투매 뒤 C → 1 전환을 관찰':'조정 하락 — 관망';
-      tone=k==='C'?'y':'r'}
-    if(m)act.push(m+(r&&r[1]!=null?` · 기준 ${r[0]} <b>${P(r[1])}</b>`:''));
+        if(dp<.236)sh=`${k}파 조정 아직 얕음(${(dp*100).toFixed(0)}%) — 23.6~38.2% 가격 조정이나 기간 조정이 더 나올 수 있음`}}
+    // 위상 조정(사용자 12/11, 66종목 검증 미충족): 매수·매도 암시 문구 대신 구조 해석 + 해석 무효 가격만
+    {const iv=invalOf(legs);m=`구조 해석(사후 재계산됨): ${pick} ${ctxLab(pick,lab,st)} ${u?'상승':'하락'} 진행`;tone='y';if(iv)r=[iv[1],iv[0]]}
+    if(m)act.push(m+(r&&r[1]!=null?` · 해석 무효 <b>${P(r[1])}</b>(${r[0]})`:''));
     if(sh){act.push(`<span class="y">${sh}</span>`);if(tone==='g')tone='y'}}
-  else act.push(adx[N]>=25?(dir[N]>0?'상승 추세 — 눌림 확인 후 동참':'하락 추세 — 관망'):'방향 불분명 — 돌파 확인 전 관망');
+  else act.push(adx[N]>=25?(dir[N]>0?'상승 추세(ADX 25↑)':'하락 추세(ADX 25↑)'):'방향 불분명(ADX 25 미만)');
   // 거래량 경고·최근 신호(5거래일)
   if(ddn[N]>=5){now.push(`<span class="r">분산일 ${ddn[N]}/4주(대량 매도 누적)</span>`);if(tone==='g')tone='y'}else if(ddn[N]>=3)now.push(`<span class="y">분산일 ${ddn[N]}/4주</span>`);
   const t5=bars[Math.max(0,N-4)].time,rec=[...new Map(markers.filter(x=>x.time>=t5).map(x=>[x.key,x])).values()];
@@ -1102,9 +1130,9 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
   if(CK){const v=verdictOf(id,CK[0]),up=CK[0].endsWith('↑');cpB=up&&CK[2]==='일치'&&CK[5]!=='충돌'&&v!=='역효과';
     now.push(`차트패턴 <b>${CK[0]}</b>(${CK[1].slice(5)}${v?` · 검증 ${v}`:''}) — 엘리엇 <span class="${CK[2]==='일치'?'g':CK[2]==='부분'?'y':'r'}">${CK[2]}</span>${CK[3]?`(${CK[3]} 끝)`:''}${CK[5]?` · 지금 흐름 <span class="${CK[5]==='일치'?'g':'r'}">${CK[5]}</span>`:''}`);
     if(CK[2]!=='일치'||CK[5]==='충돌')act.push(`<span class="y">차트패턴 ${CK[0]}${CK[2]!=='일치'?' 자리가 엘리엇 파동 끝과 다름':''}${CK[5]==='충돌'?' · 엘리엇 진행 방향과 반대':''} — 한쪽만 믿지 말고 확인</span>`)}
-  if(!isIX&&!isSEC&&mk){const evs=[['엘리엇',eBull],['오닐',!!(PT&&['형성 중','매수 구간'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')],['차트패턴',cpB]];
+  if(!isIX&&!isSEC&&mk){const evs=[['오닐',!!(PT&&['형성 중','매수 구간'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')],['차트패턴',cpB]];
     const ok=evs.filter(x=>x[1]).length;act.push(`근거 <b>${'●'.repeat(ok)}${'○'.repeat(evs.length-ok)}</b>${ok<evs.length?` <small>(아님: ${evs.filter(x=>!x[1]).map(x=>x[0]).join('·')})</small>`:''}`)}
-  el.innerHTML=`${mline}<div><b>현재</b> ${now.join(' · ')} ${ck}</div><div><b>대응</b> <span class="${tone}">${act.join(' · ')}</span> <small>· 자동 해석(매 빌드 갱신), 투자 권유 아님</small></div>`}
+  el.innerHTML=`${mline}<div><b>현재</b> ${now.join(' · ')} ${ck}</div><div><b>대응</b> <span class="${tone}">${act.join(' · ')}</span> <small>· 자동 구조 해석(매 빌드 재계산 — 과거 라벨도 바뀜), 매수·매도 신호 아님</small></div>`}
 tsum();
 const allMarkers=applyWaves(); // A 통합·C 하단에 신호 + 엘리엇 파동
 
@@ -1125,7 +1153,7 @@ function syncC2(P,tr){if(!c2)return;
  rib.setData(mid.map((v,i)=>v==null?null:{time:bars[i].time,value:v,color:rc(i)}).filter(Boolean));
  c2.priceScale('right').applyOptions({scaleMargins:{top:.05,bottom:.22}});
  const v=c2.addHistogramSeries({priceScaleId:'vol',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'volume'}});
- c2.priceScale('vol').applyOptions({scaleMargins:{top:.82,bottom:0},visible:false});
+ c2.priceScale('vol').applyOptions({scaleMargins:{top:.82,bottom:0},visible:false});axisMask(c2,'c2',()=>.22);
  v.setData(bars.map((b,i)=>({time:b.time,value:b.volume,color:volColor(i)})));
  c2.subscribeClick(p=>{if(p.logical==null)return;const i=Math.round(p.logical);
    let k=seq.findIndex(q=>(unit==='week'?q.days.includes(i):q.i===i)||q.i>i);if(k<0)k=seq.length-1;
