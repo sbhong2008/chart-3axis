@@ -215,6 +215,21 @@ let U=[],UPD='',CUR=null,VAL=null,SIGV={},MKT={};
 const mkOf=id=>id.startsWith('KR')||id.startsWith('SEC:KR')?'KR':id.startsWith('US')||id.startsWith('SEC:US')?'US':null;
 const verdictOf=(id,key)=>{const mk=mkOf(id);return mk&&VAL?.stats?.[mk]?.sig?.[key]?.v};
 const VCLS={'유효':'ok','약함':'wk','역효과':'ng','보류':'muted'};
+// 오늘 검증 줄(사용자 12/11): 요약(판정별 개수 + 유효 ↑/↓) → 유효(✓ 진한 칩)·역효과(✕ 회색 칩) 항상 → 약함·보류 기본 접힘('전체 보기')
+let sigvOpen=false;
+function drawSigv(mk){const el=document.getElementById('sigv');if(!el)return;
+  if(!(mk&&VAL)){el.textContent='지표·지수는 신호 검증 대상이 아닙니다(종목 기준 검증)';return}
+  const E=Object.entries(SIGV),by=v=>E.filter(x=>x[1]===v).map(x=>x[0]),ok=by('유효'),ng=by('역효과'),wk=by('약함'),hd=by('보류');
+  const up=ok.filter(k=>k.endsWith('↑')).length,dn=ok.filter(k=>k.endsWith('↓')).length;
+  const chip=(k,st,ic)=>`<span style="display:inline-block;padding:1px 7px;margin:1px 2px;border-radius:10px;white-space:nowrap;${st}">${ic}${k}</span>`;
+  const C={유효:'background:#1b5e3a;border:1px solid #2e9d63;color:#e8f5e9;font-weight:600',역효과:'background:#2a2e38;border:1px solid #4b5160;color:#9aa1ad',
+    약함:'border:1px solid #3a4150;color:#aab1bd;opacity:.75',보류:'border:1px dashed #2a2e38;color:#6b7280'};
+  el.innerHTML=`<div style="width:100%"><small class="muted">오늘 검증(${mk==='KR'?'국내':'미국'} 2년·앞뒤 절반) — 유효 = 진한 칩 ✓(차트에서 원래 색), 역효과 = 회색 칩 ✕, 약함 = 흐린 칩, 보류 = 점선 칩(표본 부족)</small></div>
+    <div style="width:100%"><b>유효 ${ok.length}</b> · <b>역효과 ${ng.length}</b> · 약함 ${wk.length} · 보류 ${hd.length} <span class="muted">(유효 중 ↑ ${up} / ↓ ${dn})</span>
+    ${ok.map(k=>chip(k,C.유효,'✓ ')).join('')}${ng.map(k=>chip(k,C.역효과,'✕ ')).join('')}
+    ${wk.length+hd.length?`<button class="tab" id="sigvT" style="padding:1px 8px;font-size:11px">${sigvOpen?'접기':`전체 보기(+${wk.length+hd.length})`}</button>`:''}</div>
+    ${sigvOpen?`${wk.length?`<div style="width:100%"><small class="muted" style="margin-right:4px">약함 ${wk.length}</small>${wk.map(k=>chip(k,C.약함,'')).join('')}</div>`:''}${hd.length?`<div style="width:100%;border-top:1px solid #232937;padding-top:3px"><small class="muted" style="margin-right:4px">보류 ${hd.length} · 표본 부족</small>${hd.map(k=>chip(k,C.보류,'')).join('')}</div>`:''}`:''}`;
+  const t=document.getElementById('sigvT');if(t)t.onclick=()=>{sigvOpen=!sigvOpen;drawSigv(mk)}}
 const sigHtml=it=>{if(!it.sig)return'';const k=it.sig[1],v=verdictOf(it.id,k),bear=/분산|경고|꺾임|과열|공매|처닝/.test(k);
   return`<span class="${v==='유효'?(bear?'dn':'up'):'muted'}">${k}</span>${v?` <small class="${VCLS[v]}">${v}</small>`:''}`};
 const DEGC0={'사이클':'#ff8a65','프라이머리':'#f48fb1','인터미디에이트':'#ce93d8','마이너':'#ffd54f','마이뉴트':'#90caf9'};
@@ -1192,7 +1207,7 @@ window.__chart={N,bars,adx,pdi,mdi,score,sq,ew,markers,ddn,churn,bigd}; // 점�
   try{const j=await (await fetch(pathOf(it),{cache:'no-cache'})).json();
     const bars=j.t.map((t,i)=>({time:t,open:j.o[i],high:j.h[i],low:j.l[i],close:j.c[i],volume:j.v[i],...(j.sr&&j.sr[i]!=null?{sr:j.sr[i]}:{})}));
     const mk=mkOf(it.id);SIGV={};if(mk&&VAL?.stats?.[mk]?.sig)for(const[k,x]of Object.entries(VAL.stats[mk].sig))SIGV[k]=x.v;
-    document.getElementById('sigv').innerHTML=mk&&VAL?`오늘 검증(${mk==='KR'?'국내':'미국'} 2년·앞뒤 절반): `+Object.entries(SIGV).map(([k,v])=>`${k} <span class="${VCLS[v]}">${v}</span>`).join(' · ')+' — 유효 신호만 원래 색, 약함은 흐리게, 역효과는 회색✕':'지표·지수는 신호 검증 대상이 아닙니다(종목 기준 검증)';
+    drawSigv(mk);
     document.getElementById('loading').remove();render(bars,j.ew,j);}
   catch(e){document.getElementById('loading').textContent='시세를 불러오지 못했습니다: '+e}
 })();
