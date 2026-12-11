@@ -116,7 +116,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
     <span>▲★3/▲2 상승 돌파 · ▲투매 = 하단 이탈+거래량(역발상 매수) · ▼꺾임 = 과열 추세 꺾임 · ▼경고 = 고점 다이버전스 · ■분산 = 고점 대량 매도 · ■매집 = 저점 대량 매수</span>
     <span>차트패턴(검증 대상, 자동 탐지): ABCD·하모닉(가틀리·뱃·버터플라이·크랩)·사이퍼·쓰리 드라이브·헤드앤숄더(↑ = 역)·삼각형 — 연두(상승)·분홍(하락) 점선 = 최근 3개 꼭지, 신호 = 패턴을 알 수 있는 첫날(꼭지 확정·목선·변 이탈), 끝 글자 ✓ 엘리엇 파동 끝과 일치 · △ 부분(한 파동 되돌림 자리) · ✕ 불일치</span>
     <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
-    <span style="color:#ffd54f">과거 라벨은 이후 가격으로 재계산됨. 그날 신호의 21%만 현재 화면에 남음(63종목 검증) · <b>잠정</b>(점선·흐림) = 라벨 유지 마이너 17·인터미디에이트 13영업일 미만 또는 진행 중 · 점선 가로선 = 진행 중 파동 해석 무효 가격 · ◇ = 차트패턴 꼭지</span>
+    <span style="color:#ffd54f">붉은 점선 '규칙 위반' = 엘리엇 원칙(3대 규칙·끝 극점·순서·하위 구성·등급 비례 등, 일 종가) 검사에 걸린 구간(켠 등급만, 마우스 올리기·누르기 = 내용) · 과거 라벨은 이후 가격으로 재계산됨. 그날 신호의 21%만 현재 화면에 남음(63종목 검증) · <b>잠정</b>(점선·흐림) = 라벨 유지 마이너 17·인터미디에이트 13영업일 미만 또는 진행 중 · 점선 가로선 = 진행 중 파동 해석 무효 가격 · ◇ = 차트패턴 꼭지</span>
     <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · 맨 오른쪽 글자 = 진행 중 파동): <span id="degsel"></span></span>
     <span>조짐(오닐): <i class="sw" style="background:#ffd600"></i>노랑·■처닝 = 상승 고점권에서 1~3일 거래량 증가인데 가격 제자리(−1~+0.5%) · <i class="sw" style="background:#ff9800"></i>주황 = 분산일(0.2%↓ 하락 + 전일보다 거래 많음, 처닝 중이면 진주황) · <i class="sw" style="background:#ff1744"></i>빨강·▼대분산 = 처닝 뒤 10일 안 장중 신고가인데 전일보다 낮게 마감(대규모 분산) · ■분산일5 = 4주 안 분산일 5회 · 헤더 '분산일 n/4주' 3회↑ 노랑(보유 재평가) · ●과열 = 20일 +20% 급등 뒤 3배 거래 클라이맥스 · ▼공매 = 공매도 비중 급증(40일 평균+2σ·1.25배↑, 미국 FINRA·국내 KRX, 최근 6개월)</span>
   </div>
@@ -814,6 +814,18 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
           el.innerHTML=`${PT.k} ${PT.wk}주 −${PT.dp}% · ${PT.stg}번째 바닥<br><span style="color:#e0f7fa">피벗 ${fmtP(PT.pv)} · ${PT.st}${PT.gap!=null?` (${PT.gap}% 남음)`:''}</span>`;
           lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;
           items.push({el,pri:1.5,left:Math.max(0,Math.min(W-w,cx-w/2)),top:y1-h-6,w,h,up:true})}}}
+    // 엘리엇 원칙 위반(사용자 12/12, 빌드 ewcheck.py = 연구용 검사기와 같은 규칙·일 종가): 켠 등급의 위반 구간에 붉은 점선 띠 + '규칙 위반 n' — 마우스 올리면(폰 = 누르면) 종류·설명
+    if(ser===csA&&J?.ev&&!window.__ewCut&&!window.__mv?.on){const on=new Set(degShown()),grp=new Map();
+      for(const [k,g,s0,e0,msg] of J.ev){if(!on.has(g))continue;const key=s0+'|'+e0;if(!grp.has(key))grp.set(key,{s0,e0,rows:[]});grp.get(key).rows.push(`${g} · ${k}: ${msg}`)}
+      const lanes=[];
+      for(const v of [...grp.values()].sort((a,b)=>a.s0<b.s0?-1:1)){const a=snapT(v.s0)||(v.s0<firstT?bars[0].time:null),z=snapT(v.e0);if(!a||!z)continue;
+        let x1=ch.timeScale().timeToCoordinate(a),x2=ch.timeScale().timeToCoordinate(z);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W||x2<x1)continue;
+        let ln=lanes.findIndex(r=>r<=x1-4);if(ln<0){ln=lanes.length;lanes.push(0)}lanes[ln]=x2;if(ln>3)continue;
+        const y=20+ln*16,bd=document.createElement('div');bd.style.cssText=`position:absolute;left:${x1}px;top:${y+12}px;width:${Math.max(3,x2-x1)}px;height:0;border-top:2px dashed rgba(255,82,82,.8)`;lay.appendChild(bd);
+        const el=document.createElement('div');el.style.cssText=`position:absolute;top:${y}px;font:600 10px/1.2 system-ui,sans-serif;background:rgba(15,17,21,.85);border:1px solid rgba(255,82,82,.6);border-radius:3px;padding:0 3px;white-space:nowrap;color:#ff8a80;pointer-events:auto;cursor:help`;
+        el.textContent=`규칙 위반${v.rows.length>1?' '+v.rows.length:''}`;el.title=`${v.s0} ~ ${v.e0}\n`+v.rows.join('\n');
+        el.onclick=ev=>{ev.stopPropagation();el.textContent=el.textContent.startsWith('규칙 위반')?v.rows.join(' / '):`규칙 위반${v.rows.length>1?' '+v.rows.length:''}`;el.style.whiteSpace=el.textContent.startsWith('규칙')?'nowrap':'normal';el.style.maxWidth='320px'};
+        lay.appendChild(el);const w=el.offsetWidth;el.style.left=Math.max(0,Math.min(W-w,(x1+x2)/2-w/2))+'px'}}
     if(ser===csA)for(const c of CONF){const a=snapT(c.from),z=snapT(c.d);if(!a||!z)continue;   // 해석 충돌 구간(같은 날 매수형·매도형 라벨이 함께 확정)
       let x1=ch.timeScale().timeToCoordinate(a),x2=ch.timeScale().timeToCoordinate(z);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W)continue;
       const bd=document.createElement('div');bd.style.cssText=`position:absolute;left:${x1-2}px;top:0;width:${Math.max(4,x2-x1+4)}px;bottom:0;background:rgba(255,193,7,.08);border-left:1px dashed rgba(255,193,7,.5);border-right:1px dashed rgba(255,193,7,.5)`;lay.appendChild(bd);

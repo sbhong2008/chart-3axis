@@ -21,6 +21,7 @@ from indicators import summary, forward_stats, BULL, BEAR
 import elliott
 import oneil
 import cpat
+import ewcheck
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -393,6 +394,7 @@ def cp_hist(out, today, bars, kept):
 
 # ---------- 시세 ----------
 EW = {}      # id → 엘리엇 다층 파동(elliott.analyze)
+EW_FAIL = set()  # 엘리엇 계산 예외가 난 종목 → 직전 배포 산출물의 파동을 유지(사용자 12/12, 065680 2026-02-02 KeyError 같은 경우 빌드는 계속)
 EWS = {}     # id → 주봉 등급 상태(elliott.state_dump) — 화면 '파동 옮기기' 미리보기(브라우저 Pyodide 가 일봉 부분만 다시 셈), data/w/<f>.json
 EWL = {}     # id → (장기 일봉 또는 None, 화면 시작일): 파동 시점 1년치 다시 세기(지수·섹터지수·대장주)
 EWH = {}     # id → [(날짜, 그날까지 자료로 센 등급별 파동)] — 화면 '파동 시점' 슬라이더
@@ -550,7 +552,30 @@ def keep(k, b, start):
             EWS[k] = elliott.state_dump(ws)
     except Exception as e:
         log('엘리엇 실패', k, e)
+        EW_FAIL.add(k)
     return d
+
+
+def ew_fallback(items):
+    """엘리엇 예외 종목 = 직전 배포 산출물의 파동(ew)·주봉 상태 유지 + 경고(사용자 12/12 — 빌드는 멈추지 않음)"""
+    for it in items:
+        k = it['id']
+        if k in EW_FAIL and k not in EW:
+            try:
+                pj = json.loads(urllib.request.urlopen(f"{SITE_URL}data/p/{eh_path(it)}.json", timeout=30).read())
+                if pj.get('ew'):
+                    EW[k] = pj['ew']
+                    log('경고: 엘리엇 실패 → 직전 배포 파동 유지', k)
+                else:
+                    log('경고: 엘리엇 실패 → 직전 배포에도 파동 없음', k)
+                try:
+                    wj = json.loads(urllib.request.urlopen(f"{SITE_URL}data/w/{eh_path(it)}.json", timeout=30).read())
+                    wj.pop('x', None)
+                    EWS[k] = wj
+                except Exception:
+                    pass
+            except Exception as e:
+                log('경고: 엘리엇 실패 → 직전 파동 받기 실패', k, e)
 
 
 def fetch_fdr(pairs, start, label):
@@ -873,6 +898,7 @@ def main():
     except Exception as e:
         log('파동 시점 기록 실패', e)
     log(f'파동 시점 다시 세기 {len(EWH)}개(지수·섹터지수·대장주 {len(lead)}) {time.time() - t0:.0f}초')
+    ew_fallback(items)
     EHP = load_eh([it['id'] for it in items if it['id'] in EW])
     EHALL = {}
 
@@ -951,6 +977,13 @@ def main():
         if mk == 'IX' and code in MS and MS[code]:
             extra['ms'] = MS[code]['ev']
             it['ms'] = {k: v for k, v in MS[code].items() if k != 'ev'}
+        if EW.get(it['id']):
+            try:   # 엘리엇 원칙 위반 목록(사용자 12/12: 화면 해당 파동 구간에 '규칙 위반' 표시) — research/ew_check.py 와 같은 규칙, 일 종가
+                ev_ = ewcheck.check(EW[it['id']]['lv'], [x['time'] for x in b], [x['close'] for x in b])
+                if ev_:
+                    extra['ev'] = ev_
+            except Exception as e:
+                log('원칙 검사 실패', it['id'], e)
         write_bars(os.path.join(out, 'data', 'p', mk, fn + '.json'), b, 0 if mk == 'KR' else 2, EW.get(it['id']), extra)
         it.update(sm)
         it['wv'] = EW[it['id']]['cur'] if it['id'] in EW else []
