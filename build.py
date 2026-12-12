@@ -597,6 +597,35 @@ def keep(k, b, start):
     return d
 
 
+def nodiv(lv, b):
+    """엔진 출력 dup=1(하위로 안 나뉜) 구간마다 [등급, 시작, 끝, 다리 수, 1=진행/0=완료, 라벨] — 화면 '하위 미분할' 사유 표시.
+    완료 = 그 구간 일봉 종가 지그재그 1% 문턱 다리 수(엔진 FINE_SUB 의 가장 촘촘한 문턱), 진행 = 다시 세기 단위 다리(일봉 문턱 × UNIT_K, 종가) 수"""
+    if not b:
+        return []
+    T = [x['time'] for x in b]
+    C = [x['close'] for x in b]
+    ix = {t: i for i, t in enumerate(T)}
+    zz = None
+    out = []
+    for g, rows in lv:
+        for r in rows:
+            if len(r) < 6 or r[5] != 1 or r[3] not in ix or r[0] not in ix:
+                continue
+            s_, e_ = ix[r[3]], ix[r[0]]
+            if e_ <= s_:
+                continue
+            if r[2]:
+                if zz is None:
+                    th = elliott.auto_th([x['high'] for x in b], [x['low'] for x in b], C, 1.5, .02, .08)
+                    zz = [p_[0] for p_ in elliott.zigzag(C, C, th * elliott.UNIT_K)]
+                n_ = 1 + sum(1 for q in zz if s_ < q < e_)
+            else:
+                fu = elliott._fine_units(C, s_, e_, bool(r[4]), .01)
+                n_ = len(fu) if fu else 1
+            out.append([g, r[3], r[0], n_, 1 if r[2] else 0, r[1]])
+    return out
+
+
 def ew_fallback(items):
     """엘리엇 예외 종목 = 직전 배포 산출물의 파동(ew)·주봉 상태 유지 + 경고(사용자 12/12 — 빌드는 멈추지 않음)"""
     for it in items:
@@ -1040,6 +1069,12 @@ def main():
                     extra['ev'] = ev_
             except Exception as e:
                 log('원칙 검사 실패', it['id'], e)
+            try:   # 하위 미분할 사유(사용자 12/12, 엔진 밖 계산): dup=1 구간 — 완료 = 그 구간 종가 지그재그 1% 다리 수, 진행 = 단위 다리 수
+                nd_ = nodiv(EW[it['id']]['lv'], b)
+                if nd_:
+                    extra['nd'] = nd_
+            except Exception as e:
+                log('미분할 사유 실패', it['id'], e)
         write_bars(os.path.join(out, 'data', 'p', mk, fn + '.json'), b, 0 if mk == 'KR' else 2, EW.get(it['id']), extra)
         it.update(sm)
         it['wv'] = EW[it['id']]['cur'] if it['id'] in EW else []
