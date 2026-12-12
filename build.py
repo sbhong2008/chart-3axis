@@ -425,13 +425,18 @@ def ew_trim(lv, start):
 def ewh_one(args):
     """파동 시점 다시 세기: 최근 EWH_SPAN 거래일을 EWH_STEP 간격으로 그날까지 자료만으로 다시 셈(오늘 제외).
     본 계산과 똑같이 부름 — 장기 일봉 있으면 analyze(그날 기준 2년, 그날까지 장기), 없으면(섹터지수) analyze(그날까지 화면 자료)"""
-    k, b, d, start = args
+    k, b, d, start = args[:4]
+    extra = args[4] if len(args) > 4 else ()                 # 규칙 버전이 바뀐 날: 옛 기록 날짜도 새 규칙으로 다시 셈(복원)
+    only = args[5] if len(args) > 5 else False               # True = 그 날짜들만(대장주 아닌 종목 복원)
     out = []
     src = b or d
     if not src:
         return k, []                                         # 자료 없음(받기 실패)
     n = len(src)
-    for cut in range(max(1, n - EWH_SPAN), n - 1, EWH_STEP):
+    ix = {x['time']: i for i, x in enumerate(src)}
+    cuts = set() if only else set(range(max(1, n - EWH_SPAN), n - 1, EWH_STEP))
+    cuts |= {ix[t] for t in extra if t in ix and 0 < ix[t] < n - 1}
+    for cut in sorted(cuts):
         bb = src[:cut + 1]
         try:
             if b:
@@ -446,13 +451,16 @@ def ewh_one(args):
     return k, out
 
 
-def eh_path(it):
-    mk, code = it['id'].split(':')
-    return mk + '/' + re.sub(r'[^A-Za-z0-9.\-]', '_', code)
+EH_J = None   # 배포된 직전 파동 기록 묶음(미리 받음)
+EH_OLD = {}   # 규칙 버전이 바뀌었을 때: id → 옛 기록 날짜들(새 규칙으로 같은 날짜를 다시 세어 기록 복원, 사용자 12/12)
+RFUT = {}     # id → 복원 계산 Future(대장주 아닌 종목, 장기 일봉을 받은 자리에서 바로 별도 프로세스로)
+_RP = None
+_RLK = threading.Lock()   # 복원 제출 잠금(lead_note 가 _LK 를 잡은 채 부르므로 따로)
 
 
-def load_eh(ids):
-    """배포된 직전 파동 기록 묶음(data/eh_all.json.gz, 전 종목 한 파일)을 받아 옴 — 규칙 버전이 다르면 버림"""
+def eh_prefetch():
+    """직전 파동 기록 묶음을 자료 받기 전에 받아 둠 — 규칙 버전이 다르면 날짜만 남겨 복원 대상으로"""
+    global EH_J, EH_OLD
     import gzip
     j = {}
     for t in range(4):
@@ -466,8 +474,37 @@ def load_eh(ids):
         except Exception as e:
             log('파동 기록 받기 실패', t + 1, e)
         time.sleep(3 + 5 * t)
+    EH_J = j
     if j and j.get('v') != EW_VER:
-        log('파동 규칙이 바뀌어 기록을 버림(새로 쌓음)', j.get('v'), '→', EW_VER); j = {}
+        EH_OLD = {k: sorted({d for ds, _ in (v.get('h') or []) for d in ds}) for k, v in (j.get('d') or {}).items()}
+        log(f'파동 규칙이 바뀜 {j.get("v")} → {EW_VER}: 옛 기록 {len(EH_OLD)}종목 · {sum(map(len, EH_OLD.values()))}시점을 새 규칙으로 다시 세어 복원')
+
+
+def restore_submit(k, b, start):
+    """대장주 아닌 종목의 옛 기록 날짜를 새 규칙으로 다시 셈(별도 프로세스, 결과는 main 에서 모음)"""
+    global _RP
+    if k not in EH_OLD or k in RFUT or not b or k.startswith('SEC:'):
+        return
+    with _RLK:
+        if _RP is None:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor
+            _RP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'))
+        RFUT[k] = _RP.submit(ewh_one, (k, b, None, start, EH_OLD[k], True))
+
+
+def eh_path(it):
+    mk, code = it['id'].split(':')
+    return mk + '/' + re.sub(r'[^A-Za-z0-9.\-]', '_', code)
+
+
+def load_eh(ids):
+    """배포된 직전 파동 기록 묶음(data/eh_all.json.gz, 전 종목 한 파일)을 받아 옴 — 규칙 버전이 다르면 버림"""
+    if EH_J is None:
+        eh_prefetch()
+    j = EH_J or {}
+    if j and j.get('v') != EW_VER:
+        j = {}                                               # 옛 규칙 기록 = 버리고 복원분(EWH)으로 채움
     D = j.get('d') or {}
     res = {k: eh_decode(D[k]) for k in ids if k in D}
     log(f'파동 기록 불러옴 {len(res)}/{len(ids)}')
@@ -532,7 +569,9 @@ def lead_note(k, b):
             return False
         L.append((sc, k)); L.sort(reverse=True)
         for _, x in L[EWH_LEAD:]:
-            EWL.pop(x, None)
+            e_ = EWL.pop(x, None)
+            if e_ and x in EH_OLD:
+                restore_submit(x, e_[0], e_[2])
         del L[EWH_LEAD:]
         return True
 
@@ -545,6 +584,8 @@ def keep(k, b, start):
     d = [x for x in b if x['time'] >= start]
     if b and (k.startswith('IX:') or lead_note(k, b)):
         EWL[k] = (b, None, start)
+    elif k in EH_OLD:
+        restore_submit(k, b, start)
     try:
         ws = elliott.weekly_state(b)
         EW[k] = elliott.analyze_rest(d, ws, pins=PINS.get(k))
@@ -813,6 +854,7 @@ def main():
     start = (dt.date.today() - dt.timedelta(days=a.days)).isoformat()
     global LSTART
     LSTART = a.lstart
+    eh_prefetch()                                            # 규칙 버전이 바뀌었으면 옛 기록 날짜를 복원 대상으로(자료 받는 자리에서 바로 다시 셈)
     out = a.out
     if os.path.isdir(out):
         shutil.rmtree(out)
@@ -888,16 +930,30 @@ def main():
     # 3-1) 파동 시점 1년치 다시 세기(지수·섹터지수·섹터별 대장주, 여러 프로세스) — 나머지 종목은 매일 기록을 쌓음
     lead = {x for L in LEAD.values() for _, x in L}
     for k in [k for k in EWL if k[:2] in ('KR', 'US') and k not in lead]:
-        EWL.pop(k)
+        e_ = EWL.pop(k)
+        restore_submit(k, e_[0], e_[2])
     t0 = time.time()
     try:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max(2, (os.cpu_count() or 2))) as ex:
-            for k, h in ex.map(ewh_one, [(k, b, d, st) for k, (b, d, st) in EWL.items()]):
+            for k, h in ex.map(ewh_one, [(k, b, d, st, EH_OLD.get(k, ())) for k, (b, d, st) in EWL.items()]):
                 EWH[k] = h
     except Exception as e:
         log('파동 시점 기록 실패', e)
     log(f'파동 시점 다시 세기 {len(EWH)}개(지수·섹터지수·대장주 {len(lead)}) {time.time() - t0:.0f}초')
+    if RFUT:                                                 # 규칙 버전이 바뀐 날: 옛 기록 날짜를 새 규칙으로 다시 센 결과
+        t0, nr, nc, nf = time.time(), 0, 0, 0
+        for k, f_ in RFUT.items():
+            try:
+                _, h = f_.result()
+                EWH[k] = (EWH.get(k) or []) + h
+                nr += 1; nc += len(h)
+            except Exception as e:
+                nf += 1
+        _RP.shutdown()
+        log(f'파동 기록 복원 {nr}종목 · {nc}시점 (실패 {nf}) 대기 {time.time() - t0:.0f}초')
+    if EH_OLD:
+        log(f'파동 기록 복원(대장주·지수·섹터지수 포함) {sum(1 for k in EH_OLD if EWH.get(k))}/{len(EH_OLD)}종목')
     ew_fallback(items)
     EHP = load_eh([it['id'] for it in items if it['id'] in EW])
     EHALL = {}

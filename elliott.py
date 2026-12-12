@@ -866,6 +866,44 @@ ORDER_FIX = True                # 마지막 순서 검사: 프라이머리 안 �
 EXT_ANCHOR = True               # 다시 세기 상위 해석: 창 최고 종가 = 5파 끝·그 뒤 최저 종가 = C파 끝 고정(사용자 12/7 극점 원칙)
 SNAP_EXT = True                 # 일봉 창 안 프라이머리·사이클 경계 = 그 구간 일 종가 극점(아래 등급 경계로 옮김, 사용자 12/7 극점 원칙)
 FINE_SUB = True                 # 끝난 마이너 충격 안 단위 다리가 5개 미만이면 그 구간만 촘촘한 종가 지그재그로 다시 나눔(시점별 일관성)
+C_EXT_LOW = True                # ② 끝 극점(사용자 12/12 슈피겐코리아 채택 — 사전 기준 미충족·지표 중립, 표시 품질 목적의 사용자 판단): 다시 센 상위 ②(조정) 끝보다 뒤 ③ 안에 더 나간 종가가 있으면 ② 끝(C)을 그 꼭지까지 연장
+
+
+def _c_ext_low(inter, U):
+    """다시 센 상위 파동 묶음에서 ② 끝을 그 조정의 극점으로: 뒤 파동 안 같은 종류 꼭지(하락 ② = 저점) 중 ② 끝보다 더 나간 것(순수 일 종가)이
+    있으면 가장 극단 꼭지까지 ② 를 늘리고 뒤 파동은 거기서 시작. ② 가 ① 시작을 넘거나 ③ 이 1·3·5 중 최단(일 종가)이 되면 그대로 둠"""
+    out = list(inter)
+    for t in range(len(out) - 1):
+        g, h = out[t], out[t + 1]
+        if g['k'] != '2' or g['live']:
+            continue
+        d = 1 if g['up'] else -1
+        cand = [j for j, u in enumerate(U) if u['s'] >= h['s'] and u['e'] < h['e'] and u['up'] == g['up']]
+        best = None
+        for j in cand:
+            u = U[j]
+            ref = U[best] if best is not None else None
+            if d * (u['pb'] - (ref or g)['pb']) > 1e-12:     # 지시대로 순수 일 종가(TIE_X 장중 동률 가림 안 씀)
+                best = j
+        if best is None:
+            continue
+        i0 = next((j for j, u in enumerate(U) if u['s'] == g['s']), None)
+        i1 = next((j for j, u in enumerate(U) if u['e'] == h['e']), None)
+        if i0 is None or i1 is None or not (i0 <= best < i1):
+            continue
+        g2 = dict(_merge(U[i0:best + 1], [best + 1 - i0])[0], k=g['k'])
+        h2 = dict(_merge(U[best + 1:i1 + 1], [i1 - best])[0], k=h['k'])
+        for key in ('disp',):
+            if key in h:
+                h2[key] = h[key]
+        if t >= 1 and out[t - 1]['k'] == '1' and d * (g2['pb'] - out[t - 1]['pa']) >= 0:
+            continue                                         # ② 가 ① 시작을 넘음 = 3대 규칙 위반 → 그대로
+        if h['k'] == '3' and not h['live'] and t >= 1 and out[t - 1]['k'] == '1' and t + 3 < len(out) and out[t + 3]['k'] == '5' and not out[t + 3]['live']:
+            l1 = abs(out[t - 1]['cb'] - out[t - 1]['ca']); l3 = abs(h2['cb'] - h2['ca']); l5 = abs(out[t + 3]['cb'] - out[t + 3]['ca'])
+            if l3 < l1 and l3 < l5:
+                continue                                     # ③ 최단 → 그대로
+        out[t], out[t + 1] = g2, h2
+    return out
 DEG_SHIFT = True                # 등급 기간표(사용자 12/7: 마이너 1일~수일·인터미디에이트 1주~수주·프라이머리 수개월·사이클 수년)에 맞춰 한 단계 올림 —
                                 # 주봉 첫 등급(중앙값 약 4.5개월) = 프라이머리·주봉 프라이머리(약 1.5년) = 사이클(주봉 사이클은 안 내보냄),
                                 # 일봉 다시 세기 = 프라이머리(창 전체 다시 센 파동) → 인터미디에이트(그 안 한 묶음) → 마이너(그 안 한 묶음). 계산 안 등급 이름은 그대로, 내보낼 때 바꿈
@@ -1622,6 +1660,8 @@ def _tail_full(par, mid, low, units, bear=False, pins=(), closes=None):
                 ex += [dict(c, dup=0, **({'k': '1' if c['k'] in '135' or (c['k'] in 'AC' and bear) else 'A'} if TAIL_LIVE_FIRST and c['live'] else {}))
                        if c.get('dup') else c for c in sb]
             inter = ex
+        if C_EXT_LOW:
+            inter = _c_ext_low(inter, U)
         _mark_flat(inter)
         for g in inter:
             minor += [dict(g, dup=1)] if g.get('dup') else _sub(g, TAIL_MID_FLOOR if DEG_SHIFT else TAIL_TFLOOR, '마이너')
