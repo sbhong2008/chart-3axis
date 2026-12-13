@@ -749,9 +749,9 @@ function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){
 // 켠 등급 중 이 종목에 있는 것: 한 등급만 = 그 등급에 해당하는 것 모두(연장 표기 포함 — 안 쪼개진 파동은 위 등급 글자, 12/7 '5 → 4' 순서 오류로 되돌림), 여러 등급 = 가장 큰 등급 중심(아래 등급 연장 표기 숨김·선 가늘고 흐리게, 사용자 12/7)
 const degShown=()=>{const on=degOn();return DEGO.filter(d=>on.has(d)&&(ew?.lv||[]).some(x=>x[0]===d&&x[1].length))};
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShown(),solo=shown.length===1,top=shown[0],on2=new Set(shown.slice(0,2));   // 켠 등급 중 긴 파동부터 2개만 표시(사용자 12/13)
-  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e))})};let cur_e='';   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
+  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e)),ext:text===cur_l?cur_x:0})};let cur_e='',cur_l='',cur_x=0;   // ext = 연장 깊이(0 = 정규 파동)   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
   for(const [deg,legs] of (ew?.lv||[])){if(!on2.has(deg))continue;let prev=null;
-    for(const [e,lab0,live,st,up,dup,xg] of legs){cur_e=e;const lx=xg?`${xg}-${lab0}`:lab0,lab=fmtW(deg,lab0,xg);   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
+    for(const [e,lab0,live,st,up,dup,xg] of legs){cur_e=e;const lx=xg?`${xg}-${lab0}`:lab0,lab=fmtW(deg,lab0,xg);cur_l=lab;cur_x=xg?String(xg).split('-').length:0;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
       // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
       // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
       //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
@@ -773,6 +773,8 @@ const DEGP={'사이클':'S','프라이머리':'P'};
 // 라벨 HTML: 원 문자는 크게, 연장 표기 구간(\u0002~\u0003, 예: 3-3·Ⓐ-(A))은 글자 전체를 작고 흐리게
 const labHtml=t=>t.split(/\u0002([^\u0003]*)\u0003/).map((x,i)=>{const h=x.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   return i%2?`<span style="font-size:.75em;opacity:.5;font-weight:500">${h}</span>`:h.replace(CIRC,c=>`<span style="display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;border:1.6px solid currentColor;border-radius:50%;font-size:13px;font-weight:700;line-height:1;vertical-align:middle;box-sizing:border-box">${circTxt(c)}</span>`)}).join('');
+// 연장 파동 글자(사용자 12/14 '연장 파동이 많으면 복잡'): 정규 파동 글자는 그대로, 연장(M31·MC3 등)은 등급 색을 흰색 쪽으로 옅게(깊을수록 더) + 작게 + 상자 배경 그라데이션 — 모든 등급 같은 원칙
+const extTint=(c,k)=>{const h=c.replace('#','');if(h.length!==6)return c;const t=Math.min(.6,.3*k),n=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)),m=c==='#000000'?[90,90,90]:[255,255,255];return '#'+n.map((v,i)=>Math.round(v+(m[i]-v)*t).toString(16).padStart(2,'0')).join('')};
 const ovs=[];
 function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.style.position='relative';
   const lay=document.createElement('div');lay.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3';host.appendChild(lay);
@@ -786,7 +788,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     if(showSig){const sg=new Map();for(const m of mvis()){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
       const g=sg.get(k);if(m.cp)g.keep=1;if(!g.rows.some(r=>r.text===m.text))g.rows.push({text:m.text,col:m.color})}groups.push(...sg.values())}
     // 글자 밀도(사용자 12/13 '볼 수가 없다'): 화면에 보이는 꼭짓점이 촘촘한 등급(꼭짓점 사이 평균 30px 미만)은 글자를 숨기고 선만 — 확대하면 나타남
-    const WG=waveGroups(),dcnt={};for(const g of WG){const x=ch.timeScale().timeToCoordinate(g.time);if(x==null||x<0||x>W)continue;for(const r of g.rows)dcnt[r.deg]=(dcnt[r.deg]||0)+1}
+    const extPts=[];const WG=waveGroups(),dcnt={};for(const g of WG){const x=ch.timeScale().timeToCoordinate(g.time);if(x==null||x<0||x>W)continue;for(const r of g.rows)dcnt[r.deg]=(dcnt[r.deg]||0)+1}
     // 하위 등급 글자는 최근 상위 파동 2개 안에서만(사용자 12/13 '아직도 어지럽다') — 옛 구간은 상위 글자만, 선은 그대로.
     // 글자 밀도: 그 등급이 보이는 구간에서 꼭짓점 사이 평균 40px 미만이면 글자 숨김(확대하면 나타남)
     // 촘촘한 등급도 글자를 다 숨기지 않고 오른쪽(최근) 꼭짓점부터 평균 40px 이상이 되는 데까지는 보임(사용자 12/13 '문자가 안 보인다') — 그 앞만 숨김
@@ -804,19 +806,24 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     for(const g of WG){const rows=g.rows.filter(r=>(showMinute||r.deg!=='마이뉴트')&&!dense.has(r.deg)&&!(dcut[r.deg]&&g.time<dcut[r.deg])&&!(lowCut&&r.deg!==shownD[0]&&g.time<lowCut));if(!rows.length)continue;
       // 쌓는 순서(사용자 12/11): 고점 위 = 위에서부터 S·P·I·마이너, 저점 아래 = 반대(마이너가 봉 가까이) → 큰 등급이 항상 봉에서 가장 멀리
       const ord=rows.slice().sort((x,y)=>DEGO.indexOf(x.deg)-DEGO.indexOf(y.deg));if(g.pos==='belowBar')ord.reverse();
-      const R=ord.map(r=>({text:r.text,col:DEGC[r.deg]||LABC,dc:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov}));
+      const R=ord.map(r=>({text:r.text,col:r.ext?extTint(DEGC[r.deg]||LABC,r.ext):DEGC[r.deg]||LABC,dc:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov,ext:r.ext}));
+      {const xr=R.filter(r=>r.ext);if(xr.length){const x_=TS.timeToCoordinate(g.time),b_=bars[dayIdx.get(g.time)],y_=b_?ser.priceToCoordinate(b_.close):null;if(x_!=null&&y_!=null)extPts.push({x:x_,y:y_,up:g.pos==='aboveBar',rows:xr})}
+        R.splice(0,R.length,...R.filter(r=>!r.ext));if(!R.length)continue}   // 연장 파동 글자(사용자 12/14 '안 보이다가 마우스를 올리면'): 상자에서 빼고 작은 점만, 십자선 가까이 오면 그 자리에 글자
       if(R.length>=2){groups.push({time:g.time,pos:g.pos,pri:.5,wave:1,multi:1,rows:R});continue}   // 여러 등급이 만나는 꼭짓점(사용자 12/13): 항상 한 상자에 수직 일렬, 고점 = 바로 위·저점 = 바로 아래, 먼저 자리 잡음
       groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:R})}
+    for(const e of extPts){if(e.x<0||e.x>W)continue;const c=e.rows[0].col,d=document.createElement('div');d.style.cssText=`position:absolute;width:5px;height:5px;border-radius:50%;left:${e.x-2.5}px;top:${e.y-2.5}px;background:${c};box-shadow:0 0 0 1px rgba(255,255,255,.6)`;lay.appendChild(d)}
+    lay._ext=extPts;
     const items=[];
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.wave?b.close:gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;   // 파동 글자 = 선 꼭짓점(일 종가)에 붙임
       const el=document.createElement('div');
-      el.style.cssText=`position:absolute;font:${gr.wave?'800 10.5':'600 11'}px/1.2 system-ui,sans-serif;background:rgba(10,12,16,${gr.wave?.92:.6});border-radius:3px;padding:0 2px;${gr.wave?`border:1px solid ${gr.rows[0].dc};letter-spacing:.2px;${gr.rows.some(r=>r.deg==='사이클')?'background:#f2f2f2;':''}`:''}white-space:nowrap;text-align:center`;
+      const xo=gr.wave&&gr.rows.every(r=>r.ext);
+      el.style.cssText=`position:absolute;font:${gr.wave?(xo?'700 9':'800 10.5'):'600 11'}px/1.2 system-ui,sans-serif;background:${xo?`linear-gradient(180deg,${gr.rows[0].dc}55,rgba(10,12,16,.9))`:`rgba(10,12,16,${gr.wave?.92:.6})`};border-radius:3px;padding:0 2px;${gr.wave?`border:1px solid ${xo?gr.rows[0].col+'99':gr.rows[0].dc};letter-spacing:.2px;${gr.rows.some(r=>r.deg==='사이클')?'background:#f2f2f2;':''}`:''}white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${r.ext&&!xo?';font-size:9px;font-weight:700':''}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
       lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=gr.wave?6:6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
-      if(gr.wave&&!gr.nodot){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${y-3.5}px;background:${gr.rows[0].dc||gr.rows[0].col};box-shadow:0 0 0 1px #fff`;lay.appendChild(dot)}
+      if(gr.wave&&!gr.nodot){const dot=document.createElement('div');const ds=xo?5:7;dot.style.cssText=`position:absolute;width:${ds}px;height:${ds}px;border-radius:50%;left:${x-ds/2}px;top:${y-ds/2}px;background:${xo?gr.rows[0].col:gr.rows[0].dc||gr.rows[0].col};box-shadow:0 0 0 1px #fff`;lay.appendChild(dot)}
       items.push({el,pri:gr.pri,keep:gr.keep,wave:gr.wave,multi:gr.multi,lc:gr.wave?gr.rows[0].dc:null,ax:x,ay:y,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
     const MB=window.__mv&&ser===csA&&window.__mv.bar();
     if(MB){const bx=document.createElement('div');bx.id='mvBar';bx.style.cssText='position:absolute;left:4px;top:4px;max-width:calc(100% - 90px);z-index:5;pointer-events:auto;font:12px/1.5 system-ui;color:#e0f7fa;background:rgba(15,17,21,.92);border:1px solid #4dd0e1;border-radius:6px;padding:3px 8px';
@@ -885,7 +892,10 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
         else if(x.k==='사이퍼'&&P_.length===5){const [X,,,C_,D]=P_;if(C_!==X)dr=`D = XC ${pc(Math.abs(D-C_)/Math.abs(C_-X))}`}
         else if(x.k==='ABCD'&&P_.length===4){const [A,B,C_,D]=P_;if(B!==A)dr=`CD = AB ${pc(Math.abs(D-C_)/Math.abs(B-A))}`}
         if(dr){const [dt,dv]=x.pts[x.pts.length-1],tD=snapT(dt),xD=tD?ch.timeScale().timeToCoordinate(tD):null,yD=ser.priceToCoordinate(+dv);
-          if(x.up&&xD!=null&&yD!=null&&xD>=0&&xD<=W){const kD=tD+'|'+x.up;if(!dmap.has(kD))dmap.set(kD,{xD,yD,col,up:x.up,t:[]});const g=dmap.get(kD);const tx=`${x.k} ${dr.split(' ').pop()}`;if(!g.t.includes(tx))g.t.push(tx)}}
+          if(xD!=null&&yD!=null&&xD>=0&&xD<=W){const kD=tD+'|'+x.up;if(!dmap.has(kD))dmap.set(kD,{xD,yD,col,up:x.up,t:[],pre:'D'});const g=dmap.get(kD);const tx=`${x.k} ${dr.split(' ').pop()}`;if(!g.t.includes(tx))g.t.push(tx)}}
+        // 헤드앤숄더(사용자 12/14 'D 점과 같은 원칙'): 왼어깨·머리·오른어깨 꼭지에 원 + 글자(하락형 = 고점 위, 역형 = 저점 아래)
+        if(x.k==='헤드앤숄더'&&x.pts.length===6)[[1,'어깨'],[3,'머리'],[5,'어깨']].forEach(([q,nm])=>{const [pt,pv]=x.pts[q],tP=snapT(pt),xP=tP?ch.timeScale().timeToCoordinate(tP):null,yP=ser.priceToCoordinate(+pv);
+          if(xP==null||yP==null||xP<0||xP>W)return;const kP=tP+'|'+x.up;if(!dmap.has(kP))dmap.set(kP,{xD:xP,yD:yP,col,up:x.up,t:[],pre:''});const g=dmap.get(kP);if(!g.t.includes(nm))g.t.push(nm)})
         const why=[typeof prn!=='undefined'&&x.hx?prn:dr,`${x.up?'상승':'하락'} 신호 ${x.d.slice(5)}`,`엘리엇 ${x.ew}${x.el?'('+x.el+')':''}`,x.tgt?`목표 ${(+x.tgt).toLocaleString(undefined,{maximumFractionDigits:x.tgt<100?2:0})}`:'',pass?`검증 통과 ${sc}/5`:''].filter(Boolean).join(' · ');
         const el=document.createElement('div');el.style.cssText=`position:absolute;font:700 11px/1.25 system-ui,sans-serif;color:${col};text-align:center;white-space:nowrap;background:rgba(10,12,16,.75);border-radius:3px;padding:0 3px`;
         el.innerHTML=`<div>${esc(x.k)}${x.up?'↑':'↓'}</div><div style="border-top:2px solid ${col};margin:1px 0"></div><div style="font-weight:500;color:#c9d1d9">${esc(why)}</div>`;lay.appendChild(el);
@@ -894,7 +904,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
         const br=document.createElement('div');br.style.cssText=`position:absolute;left:${x1}px;width:${Math.max(4,x2-x1)}px;top:${top+h+2}px;height:5px;border:1px solid ${col};border-bottom:0;pointer-events:none`;lay.appendChild(br);   // 기간 괄호
         items.push({el,pri:.1,fix:1,left:Math.max(0,Math.min(W-w,cx-w/2)),top,w,h,up:true})}
       for(const g of dmap.values()){const dot=document.createElement('div');dot.style.cssText=`position:absolute;left:${g.xD-5}px;top:${g.yD-5}px;width:8px;height:8px;border:2px solid ${g.col};border-radius:50%;background:rgba(10,12,16,.6);pointer-events:none`;lay.appendChild(dot);   // 같은 D 의 여러 패턴 = 한 상자
-        const dl=document.createElement('div');dl.style.cssText=`position:absolute;font:700 10.5px/1.2 system-ui,sans-serif;color:${g.col};background:rgba(10,12,16,.85);border:1px solid ${g.col};border-radius:3px;padding:0 3px;white-space:nowrap`;dl.textContent=(g.up?'D↑ ':'D↓ ')+g.t.join(' · ');lay.appendChild(dl);
+        const dl=document.createElement('div');dl.style.cssText=`position:absolute;font:700 10.5px/1.2 system-ui,sans-serif;color:${g.col};background:rgba(10,12,16,.85);border:1px solid ${g.col};border-radius:3px;padding:0 3px;white-space:nowrap`;dl.textContent=g.pre?g.pre+(g.up?'↑ ':'↓ ')+g.t.join(' · '):g.t.join(' · ');lay.appendChild(dl);
         const dw=dl.offsetWidth,dh=dl.offsetHeight;items.push({el:dl,pri:1.9,keep:1,left:Math.max(0,Math.min(W-dw,g.xD-dw/2)),top:g.up?g.yD+8:g.yD-8-dh,w:dw,h:dh,up:!g.up})}}
     // 자리 잡기: 큰 파동 → 신호 → 작은 파동 순. 겹치면 위(아래)로 밀고, 낮은 순위는 두 번 넘게 밀려야 하면 그리지 않음
     const placed=[],H=lay.clientHeight;
@@ -935,6 +945,10 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       if(it.pri>1&&hitAt(it,it.top)){it.el.remove();continue}   // 화면 끝에서 되밀려 겹치면 낮은 순위는 생략
       it.el.style.left=it.left+'px';it.el.style.top=it.top+'px';placed.push(it)}}
   ch.timeScale().subscribeVisibleLogicalRangeChange(draw);ch.timeScale().subscribeSizeChange&&ch.timeScale().subscribeSizeChange(draw);
+  const tip=document.createElement('div');tip.style.cssText='position:absolute;pointer-events:none;z-index:4;display:none;font:700 10px/1.2 system-ui,sans-serif;border-radius:3px;padding:0 3px;white-space:nowrap';host.appendChild(tip);
+  ch.subscribeCrosshairMove(p=>{const E=lay._ext||[];let best=null,bd=1e9;if(p&&p.point)for(const e of E){const d=Math.abs(e.x-p.point.x)+Math.abs(e.y-p.point.y)*.3;if(d<bd){bd=d;best=e}}
+    if(!best||bd>14){tip.style.display='none';return}const r0=best.rows[0];tip.style.display='block';tip.style.color=r0.col;tip.style.border=`1px solid ${r0.col}99`;tip.style.background=`linear-gradient(180deg,${r0.dc}55,rgba(10,12,16,.92))`;
+    tip.innerHTML=best.rows.map(r=>`<div>${labHtml(r.text)}</div>`).join('');const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(0,best.x-w/2)+'px';tip.style.top=(best.up?best.y-6-h:best.y+6)+'px'});   // 연장 파동 글자 = 가까이 갈 때만
   window.addEventListener('resize',draw);ovs.push(draw);draw();return draw}
 let c2c=null;
 // 오닐 패턴 선: 피벗(점선)·매수 구간(+5%)·손절(−8%) + 50·200일선 — '패턴' 버튼으로 켜고 끔
