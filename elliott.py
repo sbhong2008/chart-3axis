@@ -45,6 +45,7 @@ DUR_K = 8.0             # 기간 하한 미달 감점
 EXT_PEN = 0.6           # 연장 해석 감점(단순한 해석 우선)
 FIB_B = 0.3             # 피보나치 지침 가점
 LONG_PEN = 8.0          # 가장 작은 등급이 기간 상한을 넘는데 연장으로도 못 나눔
+OVER_PEN = 2.0          # 기간 상한 넘는 파동을 연장으로 못 나눠 아래 등급으로 바로 셀 때(상한 대비 배수당)
 LONG_FEW = 0.5          # 가장 작은 등급이 상한을 넘지만 안에 꼭지가 없음(일 종가로 하위가 안 보임 = 보이지 않는 연장)
 UNDIV_FEW = 2.0         # 하위로 못 나눴지만 안 꼭지가 모자람
 UNDIV_PEN = 15.0        # 하위로 끝내 못 나눈 파동
@@ -427,8 +428,12 @@ class _Parser:
                 sc = self.leaf(s, e, d, live)
                 if sc is not None:
                     res = (sc - (LONG_PEN if self._npiv(s, e) else LONG_FEW) * dur / hi, {'li': li, 's': s, 'e': e, 'd': d, 'live': live, 'kids': [], 'long': 1})
-            self.memo[key] = res
-            return res
+            if res is not None or leafy or relax is not True:   # 규칙 완화 단계에서도 연장이 안 될 때만(마지막 수단)
+                self.memo[key] = res
+                return res
+            over = OVER_PEN * dur / hi                       # 연장으로도 못 나눔(같은 등급 크기 조정이 없음, 예: 1~2일 눌림뿐) → 한 단계 아래 등급으로 그대로 셈(감점)
+        else:
+            over = 0.0
         if leafy and not ext:
             sc = self.leaf(s, e, d, live)
             res = None if sc is None else (sc, {'li': li, 's': s, 'e': e, 'd': d, 'live': live, 'kids': []})
@@ -440,9 +445,9 @@ class _Parser:
         for pat in KIND[kind]:
             kinds, keys, pen = PAT[pat]
             for r in self._parts(cli, s, e, d, pat, kinds, live, ext, relax):
-                sc = r[0] - pen
+                sc = r[0] - pen - over
                 if best is None or sc > best[0]:
-                    best = (sc, {'li': li, 's': s, 'e': e, 'd': d, 'live': live, 'pat': pat, 'ext': ext,
+                    best = (sc, {'li': li, 's': s, 'e': e, 'd': d, 'live': live, 'pat': pat, 'ext': ext, 'over': int(over > 0),
                                  'kids': [(keys[i], k) for i, k in enumerate(r[1])], 'viol': int(r[0] < -RELAX_PEN / 2 and relax)})
         self.memo[key] = best
         return best

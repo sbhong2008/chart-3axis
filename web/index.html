@@ -233,7 +233,7 @@ function drawSigv(mk){const el=document.getElementById('sigv');if(!el)return;
 const sigHtml=it=>{if(!it.sig)return'';const k=it.sig[1],v=verdictOf(it.id,k),bear=/분산|경고|꺾임|과열|공매|처닝/.test(k);
   return`<span class="${v==='유효'?(bear?'dn':'up'):'muted'}">${k}</span>${v?` <small class="${VCLS[v]}">${v}</small>`:''}`};
 // 파동 색(사용자 12/13): 마이너 청색·인터미디에이트 녹색·프라이머리 적색·사이클 검정, 글자는 배경 대비 가장 선명한 한 색(LABC)
-const DEGC0={'사이클':'#000000','프라이머리':'#ff1744','인터미디에이트':'#00c853','마이너':'#2962ff','마이뉴트':'#90caf9'};
+const DEGC0={'사이클':'#000000','프라이머리':'#ff1744','인터미디에이트':'#00c853','마이너':'#448aff','마이뉴트':'#90caf9'};
 const LABC='#ffff00';
 // 글자 표기(사용자 12/13): 등급 이니셜 + 숫자·문자, 연장은 이어 붙임(대시 없음) — 마이너 2파 M2, 그 연장 1 = M21, 인터미디에이트 B = IB, 프라이머리 ③ = P3, 사이클 III = C3
 const DEGI={'사이클':'C','프라이머리':'P','인터미디에이트':'I','마이너':'M','마이뉴트':'m'};
@@ -251,6 +251,7 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   const on=degOn(),DX={'사이클':'C1·CA','프라이머리':'P1·PA','인터미디에이트':'I1·IA','마이너':'M1·MA','마이뉴트':'i~v·a~c'};
   el.innerHTML=`${DEG_ALL.map(d=>`<button class="tab ${on.has(d)?'on':''}" data-deg="${d}" title="${d} 파동 라벨·선 ${on.has(d)?'숨기기':'보기'}" style="border-color:${DEGC0[d]};${on.has(d)?'':'opacity:.55'}"><b style="color:${DEGC0[d]}">●</b>${d} <small>${DX[d]}</small></button>`).join(' ')}
     <button class="tab ${ewOpt('ewLineOff')?'':'on'}" id="ewLine" title="켠 등급의 파동 꺾임점을 등급별 색 선으로 연결">파동 선 ${ewOpt('ewLineOff')?'연결':'끄기'}</button>
+    <button class="tab ${ewOpt('ewDiag')?'on':''}" id="ewDiag" title="진단 표시: 규칙 위반 구간·하위 미분할 사유·해석 충돌(기본 끔, 사용자 12/13 화면 단순화)">진단 ${ewOpt('ewDiag')?'끄기':'보기'}</button>
     <button class="tab ${patOn()?'on':''}" id="patBtn" title="오닐 바닥 패턴·피벗·매수 구간·손절선·50·200일선">패턴 ${patOn()?'숨기기':'보기'}</button>
     <button class="tab ${cpOn()?'on':''}" id="cpBtn" title="차트 패턴(ABCD·하모닉·사이퍼·쓰리 드라이브·헤드 앤 숄더·삼각형) 자동 탐지 — 최근 3개 선·꼭지 표시, 신호 글자 ✓ = 엘리엇 파동 끝과 일치 · △ 부분 · ✕ 불일치">차트패턴 ${cpOn()?'숨기기':'보기'}</button>
     ${CUR&&!CUR.id.startsWith('SEC:')?`<button class="tab ${window.__mv?.on?'on':''}" id="mvBtn" title="파동 끝점을 다른 날로 옮겨 고정 — 그 뒤 파동은 같은 규칙으로 다시 셈(다음 빌드에 반영, 모든 기기 공유)">파동 옮기기${window.__mv?.on?' 끝':''}</button>`:''}
@@ -261,7 +262,7 @@ function drawDegSel(){const el=document.getElementById('degsel');if(!el)return;
   const t=k=>()=>{localStorage.setItem(k,ewOpt(k)?'0':'1');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   el.querySelectorAll('[data-deg]').forEach(b=>b.onclick=()=>{const o=degOn(),d=b.dataset.deg;o.has(d)?o.delete(d):o.add(d);
     localStorage.setItem('ewDeg',DEG_ALL.filter(x=>o.has(x)).join(','));drawDegSel();window.__applyWaves&&window.__applyWaves()});
-  document.getElementById('ewLine').onclick=t('ewLineOff');
+  document.getElementById('ewLine').onclick=t('ewLineOff');document.getElementById('ewDiag').onclick=t('ewDiag');
   document.getElementById('patBtn').onclick=()=>{localStorage.setItem('patOff',patOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   document.getElementById('cpBtn').onclick=()=>{localStorage.setItem('cpOff',cpOn()?'1':'0');drawDegSel();window.__applyWaves&&window.__applyWaves()};
   window.__ewhFill&&window.__ewhFill();}
@@ -586,7 +587,7 @@ markers.sort((a,b)=>a.time<b.time?-1:1);
  // 차트 패턴(cpat.py, 빌드 계산): 신호 날 = 패턴을 알 수 있는 첫날, 글자 끝 ✓ 엘리엇 파동 끝과 일치 · △ 부분 · ✕ 불일치 — '차트패턴' 버튼으로 켜고 끔
  for(const x of (J?.cp||[])){if(!tset.has(x.d))continue;const kk=x.k+(x.up?'↑':'↓');
    markers.push({time:x.d,position:x.up?'belowBar':'aboveBar',shape:x.up?'arrowUp':'arrowDown',color:x.up?'#81c784':'#ef9a9a',text:kk+({일치:'✓',부분:'△'}[x.ew]||'✕'),key:kk,cp:1})}}
-const mvis=()=>markers.filter(m=>!m.cp||cpOn());
+const mvis=()=>markers.filter(m=>!m.cp);   // 차트패턴은 파동 사이에 넣지 않음 — 화면 맨 위 띠(사용자 12/13)
 markers.forEach(m=>{const v=SIGV[m.key];if(!v||v==='유효')return;m.color=v==='약함'?m.color+'99':'#6b7280';if(v==='역효과')m.text+='✕';});
 
 const fmt=i=>`${bars[i].time}  종가 ${fmtP(C[i])}  BB폭 ${bw[i]!=null?(bw[i]*100).toFixed(1)+'%':'-'}${sq[i]?'(스퀴즈)':''}  ADX ${adx[i]?.toFixed(1)??'-'} (+DI ${pdi[i]?.toFixed(1)??'-'} / −DI ${mdi[i]?.toFixed(1)??'-'})  거래량 ${vr[i]?.toFixed(2)??'-'}배${bigd[i]?'(대규모 분산)':churn[i]?'(처닝)':''}  점수 ${score[i]??'-'}  [${regimeName(i)}]  분산일 ${ddn[i]}/4주${dday[i]?'(오늘)':''}${srs[i]!=null?`  공매도 ${srs[i]}%`:''}`;
@@ -617,7 +618,8 @@ const volColor=i=>{if(bigd[i])return'#ff1744';if(churn[i]&&dday[i])return'#ff6d0
 function hover(ch,el){ch.subscribeCrosshairMove(p=>{const i=p.logical;if(i!=null&&i>=0&&i<N)el.textContent=fmt(Math.round(i))});}
 
 // ---------- A: 통합 오버레이 ----------
-var csA,chA,aBot=.38;{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=candles(ch);
+var csA,chA,aBot=.38;const aTop=()=>cpOn()&&(J?.cp||[]).length?.2:.03;   // 차트패턴 켜면 위 20% = 패턴 띠 자리
+{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=candles(ch);
  ch.priceScale('right').applyOptions({scaleMargins:{top:.12,bottom:.38}});   // 위 12% = 파동 라벨 자리
  // (1) 부호 ADX 띠: +DI 우세면 위(+), −DI 우세면 아래(−) → 캔들 방향과 같이 움직임
  // DI 차이가 10 이상이면 ±ADX 그대로, 작으면 0 쪽으로 비례 축소 (교차 시 수직 점프 방지)
@@ -635,7 +637,7 @@ var csA,chA,aBot=.38;{const ch=mk('chartA');chA=ch;addBg(ch);bbLines(ch);csA=can
  const rib=ch.addLineSeries({lineWidth:5,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,visible:false});
  rib.setData(mid.map((v,i)=>v==null?null:{time:bars[i].time,value:v,color:rCol(i)}).filter(Boolean));
  const setMode=m=>{const strip=m==='strip';aBot=strip?.38:.2;window.__maskA&&window.__maskA();sL.applyOptions({visible:strip});rib.applyOptions({visible:!strip});
-   ch.priceScale('right').applyOptions({scaleMargins:{top:.03,bottom:strip?.38:.2}});
+   ch.priceScale('right').applyOptions({scaleMargins:{top:aTop(),bottom:strip?.38:.2}});
    ch.priceScale('adx').applyOptions({scaleMargins:{top:.63,bottom:.18},visible:false});
    document.querySelectorAll('.amode').forEach(b=>b.classList.toggle('on',b.dataset.m===m));};
  document.querySelectorAll('.amode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));setMode('strip');
@@ -783,21 +785,37 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     const groups=[];
     if(showSig){const sg=new Map();for(const m of mvis()){const k=m.time+'|'+m.position;if(!sg.has(k))sg.set(k,{time:m.time,pos:m.position,pri:2,rows:[]});
       const g=sg.get(k);if(m.cp)g.keep=1;if(!g.rows.some(r=>r.text===m.text))g.rows.push({text:m.text,col:m.color})}groups.push(...sg.values())}
-    for(const g of waveGroups()){const rows=g.rows.filter(r=>showMinute||r.deg!=='마이뉴트');if(!rows.length)continue;
+    // 글자 밀도(사용자 12/13 '볼 수가 없다'): 화면에 보이는 꼭짓점이 촘촘한 등급(꼭짓점 사이 평균 30px 미만)은 글자를 숨기고 선만 — 확대하면 나타남
+    const WG=waveGroups(),dcnt={};for(const g of WG){const x=ch.timeScale().timeToCoordinate(g.time);if(x==null||x<0||x>W)continue;for(const r of g.rows)dcnt[r.deg]=(dcnt[r.deg]||0)+1}
+    // 하위 등급 글자는 최근 상위 파동 2개 안에서만(사용자 12/13 '아직도 어지럽다') — 옛 구간은 상위 글자만, 선은 그대로.
+    // 글자 밀도: 그 등급이 보이는 구간에서 꼭짓점 사이 평균 40px 미만이면 글자 숨김(확대하면 나타남)
+    const allD=Object.keys(dcnt).sort((x,y)=>DEGO.indexOf(x)-DEGO.indexOf(y)),dense=new Set();let lowCut=null,shownD=[];
+    for(const d of allD){
+      if(!shownD.length){if(W/dcnt[d]<40){dense.add(d);continue}shownD.push(d);
+        const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)).map(g=>g.time))].sort();if(tt.length>=3)lowCut=tt[tt.length-3];continue}
+      const x0=lowCut?Math.max(0,ch.timeScale().timeToCoordinate(lowCut)??0):0;
+      const n=WG.filter(g=>(!lowCut||g.time>=lowCut)&&g.rows.some(r=>r.deg===d)).length;
+      if(n&&(W-x0)/n<40){dense.add(d);continue}shownD.push(d)}
+    if(ser===csA){const lg=document.createElement('div');lg.style.cssText='position:absolute;left:6px;bottom:20px;font:800 11px system-ui;background:rgba(10,12,16,.75);padding:1px 5px;border-radius:3px;white-space:nowrap';   // 등급 이니셜 범례(사용자 12/13)
+      lg.innerHTML=[['C','사이클'],['P','프라이머리'],['I','인터미디에이트'],['M','마이너']].map(([k,d])=>`<span style="color:${d==='사이클'?'#fff':DEGC[d]}">${k}</span><span style="color:#9aa4b2;font-weight:500"> ${d}</span>`).join(' · ');lay.appendChild(lg)}
+    if(dense.size&&ser===csA){const hn=document.createElement('div');hn.style.cssText='position:absolute;left:6px;bottom:4px;font:600 11px system-ui;color:#9aa4b2;background:rgba(10,12,16,.7);padding:1px 4px;border-radius:3px';hn.textContent=[...dense].join('·')+' 글자는 확대하면 보임';lay.appendChild(hn)}
+    for(const g of WG){const rows=g.rows.filter(r=>(showMinute||r.deg!=='마이뉴트')&&!dense.has(r.deg)&&!(lowCut&&r.deg!==shownD[0]&&g.time<lowCut));if(!rows.length)continue;
       // 쌓는 순서(사용자 12/11): 고점 위 = 위에서부터 S·P·I·마이너, 저점 아래 = 반대(마이너가 봉 가까이) → 큰 등급이 항상 봉에서 가장 멀리
       const ord=rows.slice().sort((x,y)=>DEGO.indexOf(x.deg)-DEGO.indexOf(y.deg));if(g.pos==='belowBar')ord.reverse();
-      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:ord.map(r=>({text:r.text,col:LABC,dc:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov}))})}
+      const R=ord.map(r=>({text:r.text,col:DEGC[r.deg]||LABC,dc:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov}));
+      if(R.length>=2){groups.push({time:g.time,pos:g.pos,pri:.5,wave:1,multi:1,rows:R});continue}   // 여러 등급이 만나는 꼭짓점(사용자 12/13): 항상 한 상자에 수직 일렬, 고점 = 바로 위·저점 = 바로 아래, 먼저 자리 잡음
+      groups.push({time:g.time,pos:g.pos,pri:rows.some(r=>r.deg!=='마이뉴트')?1:3,wave:1,rows:R})}
     const items=[];
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
-      const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;
+      const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.wave?b.close:gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;   // 파동 글자 = 선 꼭짓점(일 종가)에 붙임
       const el=document.createElement('div');
-      el.style.cssText=`position:absolute;font:${gr.wave?'700 15':'600 11'}px/1.25 system-ui,sans-serif;background:rgba(15,17,21,${gr.wave?.8:.6});border-radius:4px;padding:0 3px;white-space:nowrap;text-align:center`;
+      el.style.cssText=`position:absolute;font:${gr.wave?'800 12':'600 11'}px/1.2 system-ui,sans-serif;background:rgba(10,12,16,${gr.wave?.92:.6});border-radius:3px;padding:0 3px;${gr.wave?`border:1px solid ${gr.rows[0].dc};letter-spacing:.2px;${gr.rows.some(r=>r.deg==='사이클')?'background:#f2f2f2;':''}`:''}white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
-      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${r.prov?'<small style="font-size:.68em;font-weight:500"> 잠정</small>':''}${pm(r)}</div>`).join('');
+      el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
-      lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
-      if(gr.wave){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${(gr.pos==='aboveBar'?y-5:y+5)-3.5}px;background:${gr.rows[0].dc||gr.rows[0].col};box-shadow:0 0 0 1px #fff`;lay.appendChild(dot)}
-      items.push({el,pri:gr.pri,keep:gr.keep,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
+      lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,gap=gr.wave?6:6+(shapes.get(gr.time+'|'+gr.pos)||0)*13;
+      if(gr.wave&&!gr.nodot){const dot=document.createElement('div');dot.style.cssText=`position:absolute;width:7px;height:7px;border-radius:50%;left:${x-3.5}px;top:${y-3.5}px;background:${gr.rows[0].dc||gr.rows[0].col};box-shadow:0 0 0 1px #fff`;lay.appendChild(dot)}
+      items.push({el,pri:gr.pri,keep:gr.keep,wave:gr.wave,multi:gr.multi,lc:gr.wave?gr.rows[0].dc:null,ax:x,ay:y,left:Math.max(0,Math.min(W-w,x-w/2)),top:gr.pos==='aboveBar'?y-gap-h:y+gap,w,h,up:gr.pos==='aboveBar'})}
     const MB=window.__mv&&ser===csA&&window.__mv.bar();
     if(MB){const bx=document.createElement('div');bx.id='mvBar';bx.style.cssText='position:absolute;left:4px;top:4px;max-width:calc(100% - 90px);z-index:5;pointer-events:auto;font:12px/1.5 system-ui;color:#e0f7fa;background:rgba(15,17,21,.92);border:1px solid #4dd0e1;border-radius:6px;padding:3px 8px';
       bx.innerHTML=MB.html;bx.querySelectorAll('button').forEach(b=>{b.style.cssText='margin-left:6px;font:600 12px system-ui;padding:2px 10px;border-radius:4px;border:1px solid #4dd0e1;background:'+(b.dataset.a==='save'?'#00838f':'#1b1f27')+';color:#fff';
@@ -821,7 +839,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
           lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;
           items.push({el,pri:1.5,left:Math.max(0,Math.min(W-w,cx-w/2)),top:y1-h-6,w,h,up:true})}}}
     // 엘리엇 원칙 위반(사용자 12/12, 빌드 ewcheck.py = 연구용 검사기와 같은 규칙·일 종가): 켠 등급의 위반 구간에 붉은 점선 띠 + '규칙 위반 n' — 마우스 올리면(폰 = 누르면) 종류·설명
-    if(ser===csA&&J?.ev&&!window.__ewCut&&!window.__mv?.on){const on=new Set(degShown()),grp=new Map();
+    if(ser===csA&&ewOpt('ewDiag')&&J?.ev&&!window.__ewCut&&!window.__mv?.on){const on=new Set(degShown()),grp=new Map();
       for(const [k,g,s0,e0,msg] of J.ev){if(!on.has(g))continue;const key=s0+'|'+e0;if(!grp.has(key))grp.set(key,{s0,e0,rows:[]});grp.get(key).rows.push(`${g} · ${k}: ${msg}`)}
       const lanes=[];
       for(const v of [...grp.values()].sort((a,b)=>a.s0<b.s0?-1:1)){const a=snapT(v.s0)||(v.s0<firstT?bars[0].time:null),z=snapT(v.e0);if(!a||!z)continue;
@@ -833,7 +851,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
         el.onclick=ev=>{ev.stopPropagation();el.textContent=el.textContent.startsWith('규칙 위반')?v.rows.join(' / '):`규칙 위반${v.rows.length>1?' '+v.rows.length:''}`;el.style.whiteSpace=el.textContent.startsWith('규칙')?'nowrap':'normal';el.style.maxWidth='320px'};
         lay.appendChild(el);const w=el.offsetWidth;el.style.left=Math.max(0,Math.min(W-w,(x1+x2)/2-w/2))+'px'}}
     // 하위 미분할 사유(사용자 12/12, 빌드 nodiv — 엔진 밖 계산): 켠 등급의 dup 구간에 흐린 글자. 같은 구간은 한 번, 과거 보기·파동 옮기기 중 숨김
-    if(ser===csA&&J?.nd&&!window.__ewCut&&!window.__mv?.on){const on=new Set(degShown()),seen=new Set(),lanes=[];
+    if(ser===csA&&ewOpt('ewDiag')&&J?.nd&&!window.__ewCut&&!window.__mv?.on){const on=new Set(degShown()),seen=new Set(),lanes=[];
       for(const [g,s0,e0,n,lv,lab] of [...J.nd].sort((a,b)=>a[1]<b[1]?-1:1)){if(!on.has(g)||seen.has(s0+'|'+e0))continue;seen.add(s0+'|'+e0);
         const a=snapT(s0)||(s0<firstT?bars[0].time:null),z=snapT(e0);if(!a||!z)continue;
         let x1=ch.timeScale().timeToCoordinate(a),x2=ch.timeScale().timeToCoordinate(z);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W||x2<x1)continue;
@@ -844,37 +862,62 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
         let ln=lanes.findIndex(r=>r<=cx-6);if(ln<0){ln=lanes.length;lanes.push(0)}lanes[ln]=cx+w;if(ln>2){el.remove();continue}
         const y=86+ln*14;el.style.left=cx+'px';el.style.top=y+'px';
         const bd=document.createElement('div');bd.style.cssText=`position:absolute;left:${x1}px;top:${y+12}px;width:${Math.max(3,x2-x1)}px;height:0;border-top:1px dotted rgba(200,205,215,.35);pointer-events:none`;lay.appendChild(bd)}}
-    if(ser===csA)for(const c of CONF){const a=snapT(c.from),z=snapT(c.d);if(!a||!z)continue;   // 해석 충돌 구간(같은 날 매수형·매도형 라벨이 함께 확정)
+    if(ser===csA&&ewOpt('ewDiag'))for(const c of CONF){const a=snapT(c.from),z=snapT(c.d);if(!a||!z)continue;   // 해석 충돌 구간(같은 날 매수형·매도형 라벨이 함께 확정)
       let x1=ch.timeScale().timeToCoordinate(a),x2=ch.timeScale().timeToCoordinate(z);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W)continue;
       const bd=document.createElement('div');bd.style.cssText=`position:absolute;left:${x1-2}px;top:0;width:${Math.max(4,x2-x1+4)}px;bottom:0;background:rgba(255,193,7,.08);border-left:1px dashed rgba(255,193,7,.5);border-right:1px dashed rgba(255,193,7,.5)`;lay.appendChild(bd);
       const el=document.createElement('div');el.style.cssText='position:absolute;font:600 11px/1.2 system-ui,sans-serif;background:rgba(15,17,21,.85);border:1px solid rgba(255,193,7,.6);border-radius:3px;padding:0 3px;white-space:nowrap;color:#ffc107';
       el.textContent='해석 충돌';el.title=`${c.d} 같은 날 확정: ${c.txt}`;lay.appendChild(el);const w=el.offsetWidth,h=el.offsetHeight;
       items.push({el,pri:2.4,keep:1,left:Math.max(0,Math.min(W-w,x2-w/2)),top:2,w,h,up:false})}
-    if(cpOn()&&ser===csA){const cg=new Map();
-      for(const x of cpLast()){const nm=CPN[x.k]||[];
-        x.pts.forEach(([t,v],q)=>{const lab=nm[q];if(!lab)return;const tt=snapT(t);if(!tt)return;
-          const nb=[x.pts[q-1],x.pts[q+1]].filter(Boolean).map(p=>p[1]),hiP=nb.every(u=>v>=u),k=tt+'|'+hiP;
-          if(!cg.has(k))cg.set(k,{tt,hiP,rows:[]});const g=cg.get(k),tx='◇'+lab+(q===x.pts.length-1?` ${x.k}`:''),col=x.up?'#81c784':'#ef9a9a';
-          if(!g.rows.some(r=>r.tx===tx))g.rows.push({tx,col})})}
-      for(const g of cg.values()){const xx=ch.timeScale().timeToCoordinate(g.tt),b=bars[dayIdx.get(g.tt)];if(xx==null||xx<0||xx>W||!b)continue;
-        const yy=ser.priceToCoordinate(g.hiP?b.high:b.low);if(yy==null)continue;
-        const el=document.createElement('div');el.style.cssText='position:absolute;font:600 11px/1.2 system-ui,sans-serif;background:rgba(15,17,21,.7);border-radius:3px;padding:0 2px;white-space:nowrap;text-align:center';
-        el.innerHTML=g.rows.map(r=>`<div style="color:${r.col}">${esc(r.tx)}</div>`).join('');lay.appendChild(el);
-        const w=el.offsetWidth,h=el.offsetHeight,gap=6+(shapes.get(g.tt+'|'+(g.hiP?'aboveBar':'belowBar'))||0)*13;
-        items.push({el,pri:2.5,keep:1,left:Math.max(0,Math.min(W-w,xx-w/2)),top:g.hiP?yy-gap-h:yy+gap,w,h,up:g.hiP})}}
+    // 차트 패턴(사용자 12/13): 파동 사이가 아니라 화면 최고 고점 위에 그 기간만큼 가로 괄호 — 위 = 이름, 아래 = 이유
+    if(cpOn()&&ser===csA){const vb=[];for(const b of bars){const xx=ch.timeScale().timeToCoordinate(b.time);if(xx!=null&&xx>=0&&xx<=W)vb.push(b)}
+      const yHi=vb.length?ser.priceToCoordinate(Math.max(...vb.map(b=>b.high))):null,lanes=[];
+      for(const x of cpLast()){const t0=snapT(x.pts[0][0])||(x.pts[0][0]<firstT?bars[0].time:null),t1=snapT(x.d);if(!t0||!t1)continue;
+        let x1=ch.timeScale().timeToCoordinate(t0),x2=ch.timeScale().timeToCoordinate(t1);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W||x2<x1)continue;
+        const col=x.up?'#81c784':'#ef9a9a',kk=x.k+(x.up?'↑':'↓'),st=VAL?.stats?.[mkOf(CUR.id)]?.sig?.[kk];
+        // 검증 점수(사용자 12/13: 보류·약함 문구 없이, 점수제로 통과할 때만 적음) — 앞·뒤 절반 각각 20일 기준 대비 초과(ex>0)·적중차(hd>0) 4점 + 표본 100↑ 1점, 4점↑ 통과
+        let sc=null;if(st&&st.h1&&st.h2){sc=[st.h1.ex>0,st.h2.ex>0,st.h1.hd>0,st.h2.hd>0,(st.all?.n||0)>=100].filter(Boolean).length}const pass=sc!=null&&sc>=4;
+        const why=[`${x.up?'상승':'하락'} 신호 ${x.d.slice(5)}`,`엘리엇 ${x.ew}${x.el?'('+x.el+')':''}`,x.tgt?`목표 ${(+x.tgt).toLocaleString(undefined,{maximumFractionDigits:x.tgt<100?2:0})}`:'',pass?`검증 통과 ${sc}/5`:''].filter(Boolean).join(' · ');
+        const el=document.createElement('div');el.style.cssText=`position:absolute;font:700 11px/1.25 system-ui,sans-serif;color:${col};text-align:center;white-space:nowrap;background:rgba(10,12,16,.75);border-radius:3px;padding:0 3px`;
+        el.innerHTML=`<div>${esc(x.k)}${x.up?'↑':'↓'}</div><div style="border-top:2px solid ${col};margin:1px 0"></div><div style="font-weight:500;color:#c9d1d9">${esc(why)}</div>`;lay.appendChild(el);
+        const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;let ln=lanes.findIndex(r=>r<=Math.min(x1,cx-w/2)-6);if(ln<0){ln=lanes.length;lanes.push(0)}lanes[ln]=Math.max(x2,cx+w/2);
+        const base=Math.max(h+2,(yHi??h*3)-8);const top=Math.max(0,base-h-ln*(h+4));
+        const br=document.createElement('div');br.style.cssText=`position:absolute;left:${x1}px;width:${Math.max(4,x2-x1)}px;top:${top+h+2}px;height:5px;border:1px solid ${col};border-bottom:0;pointer-events:none`;lay.appendChild(br);   // 기간 괄호
+        items.push({el,pri:.1,fix:1,left:Math.max(0,Math.min(W-w,cx-w/2)),top,w,h,up:true})}}
     // 자리 잡기: 큰 파동 → 신호 → 작은 파동 순. 겹치면 위(아래)로 밀고, 낮은 순위는 두 번 넘게 밀려야 하면 그리지 않음
     const placed=[],H=lay.clientHeight;
+    // 파동 꼭짓점 점 = 장애물(글자가 다른 꼭짓점을 가리지 않음, 사용자 12/13)
+    for(const it of items)if(it.wave)placed.push({left:it.ax-5,top:it.ay-5,w:10,h:10,dot:1});
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:visible';lay.appendChild(svg);
+    const leader=(it)=>{   // 꼭짓점 → 글자 상자 가장 가까운 점까지 선(연장선)
+      const cx=Math.max(it.left,Math.min(it.left+it.w,it.ax)),cy=Math.max(it.top,Math.min(it.top+it.h,it.ay));
+      if(Math.hypot(cx-it.ax,cy-it.ay)<9)return;
+      const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+      l.setAttribute('x1',it.ax);l.setAttribute('y1',it.ay);l.setAttribute('x2',cx);l.setAttribute('y2',cy);
+      l.setAttribute('stroke',it.lc&&it.lc!=='#000000'?it.lc:'#e0e0e0');l.setAttribute('stroke-width','1');svg.appendChild(l)};
+    const free=(L,T,w,h)=>L>=0&&L+w<=W&&T>=0&&T+h<=H&&!placed.some(p=>L<p.left+p.w+2&&p.left<L+w+2&&T<p.top+p.h+1&&p.top<T+h+1);
+    const placeWave=it=>{   // 겹치지 않는 가장 가까운 자리: 바깥쪽 먼저, 옆·반대쪽도, 멀어지면 연장선
+      const L0=it.left,T0=it.top,c=[];
+      for(let s=0;s<=16;s++)for(const dx of (it.multi?[0]:[0,-.6,.6,-1.2,1.2,-2,2]))for(const side of (it.multi?[1]:[1,-1])){   // 만나는 꼭짓점 = 바로 위(아래) 세로로만 비켜 감
+        const dy=s*9*(it.up?-1:1)*side;let T=T0+dy;if(side<0)T=it.up?it.ay+6+s*9:it.ay-6-it.h-s*9;
+        const L=Math.round(L0+dx*it.w);c.push([Math.abs(dx)*it.w*.8+s*9+(side<0?14:0),L,T])}
+      c.sort((a,b)=>a[0]-b[0]);
+      for(const [,L,T] of c)if(free(L,T,it.w,it.h)){it.left=L;it.top=T;return true}
+      return false};
     const hitAt=(it,t)=>placed.find(p=>it.left<p.left+p.w+2&&p.left<it.left+it.w+2&&t<p.top+p.h+1&&p.top<t+it.h+1);
     const slide=(it,t,up,n)=>{for(let i=0;i<n;i++){const hit=hitAt(it,t);if(!hit)return t;t=up?hit.top-it.h-2:hit.top+hit.h+2}return hitAt(it,t)?null:t};
     for(const it of items.sort((a,b)=>a.pri-b.pri||a.left-b.left)){
+      if(it.fix){it.el.style.left=it.left+'px';it.el.style.top=it.top+'px';placed.push(it);continue}
       if(it.keep){   // 차트패턴 글자 = 숨기지 않고 겹치지 않는 자리로(먼저 바깥쪽, 화면 끝에 막히면 반대쪽)
         let t=slide(it,it.top,it.up,30);if(t==null||t<0||t>H-it.h)t=slide(it,it.top,!it.up,30);
         if(t==null||t<0||t>H-it.h)t=Math.max(0,Math.min(H-it.h,it.top));
         it.top=t;it.el.style.left=it.left+'px';it.el.style.top=t+'px';placed.push(it);continue}
-      let n=0,ok=true;
+      if(it.wave){if(!placeWave(it)&&!(it.multi&&(it.multi=0,placeWave(it)))){it.el.remove();continue}leader(it);it.el.style.left=it.left+'px';it.el.style.top=it.top+'px';placed.push(it);continue}
+      let n=0,ok=true;const t0=it.top;
       for(;n<12;n++){const hit=hitAt(it,it.top);
-        if(!hit)break;if(it.pri>1&&n>=2){ok=false;break}it.top=it.up?hit.top-it.h-2:hit.top+hit.h+2}
+        if(!hit)break;if((it.pri>1||it.wave)&&n>=2){ok=false;break}it.top=it.up?hit.top-it.h-2:hit.top+hit.h+2}   // 파동 글자도 두 번 넘게 밀리면 생략(사용자 12/13: 어디 글자인지 모르게 떠다님)
       if(!ok){it.el.remove();continue}
+      if(it.wave&&Math.abs(it.top-t0)>3){const ln=document.createElement('div'),y1=it.up?it.top+it.h:it.top,y0=it.ay;   // 밀린 글자 = 꼭짓점까지 가는 선
+        ln.style.cssText=`position:absolute;left:${it.ax}px;top:${Math.min(y0,y1)}px;width:0;height:${Math.abs(y1-y0)}px;border-left:1px solid rgba(255,255,0,.6);pointer-events:none`;lay.appendChild(ln)}
       it.top=Math.max(0,Math.min(H-it.h,it.top));
       if(it.pri>1&&hitAt(it,it.top)){it.el.remove();continue}   // 화면 끝에서 되밀려 겹치면 낮은 순위는 생략
       it.el.style.left=it.left+'px';it.el.style.top=it.top+'px';placed.push(it)}}
@@ -894,7 +937,7 @@ function patLines(){patSer.forEach(x=>chA.removeSeries(x));patSer=[];if(!patOn()
 let cpSer=[];const CPN={ABCD:['A','B','C','D'],가틀리:['X','A','B','C','D'],뱃:['X','A','B','C','D'],버터플라이:['X','A','B','C','D'],크랩:['X','A','B','C','D'],사이퍼:['X','A','B','C','D'],
   쓰리드라이브:['','D1','R1','D2','R2','D3'],헤드앤숄더:['','왼어깨','','머리','','오른어깨'],삼각형:['A','B','C','D','E']};
 const cpLast=()=>(J?.cp||[]).slice(-3);
-function cpLines(){cpSer.forEach(x=>chA.removeSeries(x));cpSer=[];if(!cpOn())return;
+function cpLines(){cpSer.forEach(x=>chA.removeSeries(x));cpSer=[];if(chA)chA.priceScale('right').applyOptions({scaleMargins:{top:aTop(),bottom:aBot}});return;
   const put=(pts,col,sty,w)=>{const m=new Map();for(const [t,v] of pts){const tt=snapT(t);if(tt)m.set(tt,v)}const d=[...m].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,value])=>({time,value}));
     if(d.length<2)return;const s_=chA.addLineSeries({color:col,lineWidth:w,lineStyle:sty,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});s_.setData(d);cpSer.push(s_)};
   for(const x of cpLast()){const col=x.up?'rgba(129,199,132,.95)':'rgba(239,154,154,.95)';put(x.pts,col,2,2);
@@ -911,10 +954,9 @@ function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];ewPL.for
     const sub=shown.length>1&&deg!==top;   // 여러 등급: 아래 등급 선은 가늘고 흐리게
     for(let i=1;i<data.length;){const pv=data[i].pv;let j=i;while(j+1<data.length&&data[j+1].pv===pv)j++;   // 같은 상태 구간끼리 한 선(잠정 = 점선·흐림, 사용자 12/11)
       if(deg==='사이클'){const hl=chA.addLineSeries({color:'rgba(255,255,255,.6)',lineWidth:5,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});hl.setData(data.slice(i-1,j+1).map(({time,value})=>({time,value})));ewLines.push(hl)}   // 검정 선이 어두운 배경에서 보이게 흰 테두리
-      const ln=chA.addLineSeries({color:(sub||pv)?DEGC[deg]+'80':DEGC[deg],lineWidth:sub?1:(big||shown.length>1)?3:2,lineStyle:(pv||deg==='마이뉴트')?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+      const ln=chA.addLineSeries({color:DEGC[deg],lineWidth:sub?2:3,lineStyle:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
       ln.setData(data.slice(i-1,j+1).map(({time,value})=>({time,value})));ewLines.push(ln);i=j+1}
-    const lg=xCol(legs),iv=invalOf(lg),L=lg[lg.length-1];   // 진행 중 파동 해석 무효 가격(점선 가로선)
-    if(iv&&iv[0]!=null&&L[5]!==2)ewPL.push(csA.createPriceLine({price:iv[0],color:DEGC[deg],lineStyle:2,lineWidth:1,axisLabelVisible:true,title:`무효 ${L[1]}(${iv[1]})`}))}}
+    }}   // 해석 무효 가격선 없앰(사용자 12/13: 판정은 내가 함)
 const applyWaves=()=>{calcProv();const ms=mvis().map(m=>({...m,text:''})).sort((a,b)=>a.time<b.time?-1:1);   // 표식은 모양만, 글자는 덮개 층(waveOverlay)이 겹침 없이 그림
   patLines();cpLines();csA.setMarkers(ms);if(c2c)c2c.setMarkers(ms);ovs.forEach(f=>f());waveLines();return ms};
 waveOverlay(chA,csA,'chartA');
@@ -1145,7 +1187,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
         if(dp<.236)sh=`${k}파 조정 아직 얕음(${(dp*100).toFixed(0)}%) — 23.6~38.2% 가격 조정이나 기간 조정이 더 나올 수 있음`}}
     // 위상 조정(사용자 12/11, 66종목 검증 미충족): 매수·매도 암시 문구 대신 구조 해석 + 해석 무효 가격만
     {const iv=invalOf(legs);m=`구조 해석(사후 재계산됨): ${pick} ${fmtW(pick,lab,cur[6])} ${u?'상승':'하락'} 진행`;tone='y';if(iv)r=[iv[1],iv[0]]}
-    if(m)act.push(m+(r&&r[1]!=null?` · 해석 무효 <b>${P(r[1])}</b>(${r[0]})`:''));
+    if(m)act.push(m);
     if(sh){act.push(`<span class="y">${sh}</span>`);if(tone==='g')tone='y'}}
   else act.push(adx[N]>=25?(dir[N]>0?'상승 추세(ADX 25↑)':'하락 추세(ADX 25↑)'):'방향 불분명(ADX 25 미만)');
   // 거래량 경고·최근 신호(5거래일)
@@ -1232,7 +1274,7 @@ window.__chart={N,bars,adx,pdi,mdi,score,sq,ew,markers,ddn,churn,bigd}; // 점�
   document.title=`${it.n} · 3축 차트`;
   document.getElementById('tinfo').innerHTML=`<b>${it.n}</b><span class="muted">${it.id.startsWith('SEC')?'':code} · ${it.m}</span>
     <a class="lk" id="tsec">${it.s}</a><span>${it.d} 종가 <b>${fmtP(it.c)}</b> <span class="${it.ch>=0?'up':'dn'}">${it.ch>=0?'+':''}${it.ch}%</span></span>
-    ${rgBadge(it.rg)}<span>점수 ${it.sc} · 부호ADX ${it.sa}</span>${it.rs?`<span title="상대 강도: 최근 12개월(최근 분기 2배) 수익률의 시장 내 백분위 1~99, 80↑ = 주도주 후보${it.id.startsWith('SEC')?' (섹터: 소속 종목 평균의 섹터 간 백분위)':''}">RS <b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b></span>`:''}${(it.fl||[]).length?`<span class="wk">⚠ ${it.fl.join('·')}</span>`:''}${(it.wv||[]).length?`<span>파동 ${it.wv.map(([d,l,st])=>`<b style="color:${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${l}</b>`).join(' ')}</span>`:''}${it.dd!=null?`<span class="${it.dd>=3?'wk':''}" title="최근 4주(20거래일) 분산일 수 — 3~5회면 보유 재평가·현금 확보(오닐)">분산일 ${it.dd}/4주</span>`:''}${it.sr!=null?`<span title="거래량 중 공매도 비중 (미국 FINRA 보고분 / 국내 KRX)">공매도 ${it.sr}%</span>`:''}
+    ${rgBadge(it.rg)}<span>점수 ${it.sc} · 부호ADX ${it.sa}</span>${it.rs?`<span title="상대 강도: 최근 12개월(최근 분기 2배) 수익률의 시장 내 백분위 1~99, 80↑ = 주도주 후보${it.id.startsWith('SEC')?' (섹터: 소속 종목 평균의 섹터 간 백분위)':''}">RS <b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b></span>`:''}${(it.fl||[]).length?`<span class="wk">⚠ ${it.fl.join('·')}</span>`:''}${(it.wv||[]).length?`<span>파동 ${it.wv.map(([d,l,st])=>{const p=String(l).split('-'),lab=p.pop();return `<b style="color:${LABC};border-bottom:2px solid ${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${fmtW(d,lab,p.join('-'))}</b>`}).join(' ')}</span>`:''}${it.dd!=null?`<span class="${it.dd>=3?'wk':''}" title="최근 4주(20거래일) 분산일 수 — 3~5회면 보유 재평가·현금 확보(오닐)">분산일 ${it.dd}/4주</span>`:''}${it.sr!=null?`<span title="거래량 중 공매도 비중 (미국 FINRA 보고분 / 국내 KRX)">공매도 ${it.sr}%</span>`:''}
     <span class="muted">갱신 ${new Date(UPD).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>`;
   document.getElementById('tsec').onclick=()=>{document.getElementById('ssec').value=it.s;showTab('S')};
   try{const j=await (await fetch(pathOf(it),{cache:'no-cache'})).json();
