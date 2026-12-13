@@ -3,9 +3,9 @@
 import math
 
 DEG = ['사이클', '프라이머리', '인터미디에이트', '마이너']
-NEXT = {'1': '2', '2': '3', '3': '4', '4': '5', 'A': 'B', 'B': 'C', 'C': 'D', 'D': 'E', 'W': 'X', 'X': 'Y', 'Y': 'Z'}
+NEXT = {'1': '2', '2': '3', '3': '4', '4': '5', 'A': 'B', 'B': 'C', 'C': 'D', 'D': 'E', 'W': 'X', 'X': 'Y', 'Y': 'X'}   # 삼중 콤보 W·X·Y·X·Z: Y 다음 X, 그 X 다음 Z 는 아래에서
 _CM = {'I': '1', 'II': '2', 'III': '3', 'IV': '4', 'V': '5', '①': '1', '②': '2', '③': '3', '④': '4', '⑤': '5',
-       'Ⓐ': 'A', 'Ⓑ': 'B', 'Ⓒ': 'C', 'Ⓓ': 'D', 'Ⓔ': 'E', 'Ⓦ': 'W', 'Ⓧ': 'X', 'Ⓨ': 'Y'}
+       'Ⓐ': 'A', 'Ⓑ': 'B', 'Ⓒ': 'C', 'Ⓓ': 'D', 'Ⓔ': 'E', 'Ⓦ': 'W', 'Ⓧ': 'X', 'Ⓨ': 'Y', 'Ⓩ': 'Z'}
 
 
 def core(l):
@@ -26,25 +26,79 @@ def check(lv_rows, t, c):
     def flag(k, g, s, e, msg):
         out.append([k, g, s, e, msg])
 
-    def legs(g):
+    def _path(r):
+        return [p for p in str(r[6]).split('-') if p] if len(r) > 6 and r[6] else []
+
+    def build(rows, dep):
+        """같은 등급 행들 → 파동 순서. 연장 표기 행(7번째 값 = 속한 파동 경로 'Ⓐ-①', 엔진 v2 다단 연장)은 경로 dep 번째 글자로 묶어
+        한 파동(lab = 그 글자, sub = 안 행 전부, kids = 한 단계 안 순서)으로"""
         res = []
-        for r in lv.get(g) or []:
+        for r in rows:
             e, lab, live, st, up = r[:5]
-            dup = r[5] if len(r) > 5 else 0
-            xg = r[6] if len(r) > 6 else ''
-            if xg:
-                if res and res[-1].get('xg') == xg and not res[-1].get('closed'):
-                    o = res[-1]
-                    o['e'] = e; o['live'] = live; o['sub'].append(r)
-                    if lab in '5CE' and not live:
-                        o['closed'] = True
+            p = _path(r)
+            if len(p) > dep:
+                key = p[dep]
+                nk = core(p[dep + 1] if len(p) > dep + 1 else lab)
+                o = res[-1] if res and res[-1].get('xg') else None
+                if o and o['lab'] == key and not (nk in ('1', 'A', 'W') and o['nk'] != nk):
+                    o['e'] = e; o['live'] = live; o['rows'].append(r); o['nk'] = nk     # 방향 = 첫 마디(1·A·W) 방향
                     continue
-                res.append({'s': st, 'e': e, 'lab': xg, 'live': live, 'up': up, 'xg': xg, 'sub': [r], 'dup': 0, 'closed': False})
+                res.append({'s': st, 'e': e, 'lab': key, 'live': live, 'up': up, 'xg': key, 'rows': [r], 'dup': 0, 'nk': nk})
                 continue
-            res.append({'s': st, 'e': e, 'lab': lab, 'live': live, 'up': up, 'dup': dup, 'sub': []})
+            res.append({'s': st, 'e': e, 'lab': lab, 'live': live, 'up': up, 'dup': r[5] if len(r) > 5 else 0, 'sub': []})
+        for o in res:
+            if o.get('xg'):
+                o['sub'] = o.pop('rows')
+                o['kids'] = build(o['sub'], dep + 1)
         return res
 
+    def legs(g):
+        return build(lv.get(g) or [], 0)
+
+    THREE = ('ABC', 'WXY', 'WXYXZ')
+
+    def comp_ok(ku, ks, live):
+        full = ('12345',) if ku in '135' else (('12345', 'ABC', 'WXY') if ku in 'AC' else ('ABC', 'ABCDE', 'WXY', 'WXYXZ'))
+        return ks in full or (live and any(z.startswith(ks) for z in full))
+
+    def diag_ids(seq, ksf):
+        """형제 순서에서 1·2·3·4·5 가 이어지고 1·3·5 안이 모두 3파 구조(지그재그·콤보)면 대각 삼각형(3-3-3-3-3) → 1·3·5 의 3파 구성 허용"""
+        ok = set()
+        keys = [core(x['lab']) for x in seq]
+        for i in range(len(seq)):
+            if keys[i] != '1':
+                continue
+            run = seq[i:i + 5]
+            if ''.join(keys[i:i + 5]) != '12345'[:len(run)]:
+                continue
+            ins = [ksf(run[j]) for j in (0, 2, 4) if j < len(run)]
+            if any(ins) and all(k is None or k in THREE or (run[-1]['live'] and any(z.startswith(k) for z in THREE)) for k in ins):   # None = 안 구조 모름(통과)
+                ok |= {id(x) for x in run}
+        return ok
+
+    def units(nodes):
+        """연장 묶음을 풀어 실제 마디(행)들로"""
+        for x in nodes:
+            if x.get('kids'):
+                yield from units(x['kids'])
+            else:
+                yield x
+
+    def ext_check(g, nodes):
+        """연장 파동 안(같은 등급 마디) 순서·구성"""
+        kf = lambda U: ''.join(core(x['lab']) for x in U['kids']) if U.get('kids') else None
+        dg = diag_ids(nodes, kf)
+        for U in nodes:
+            if not U.get('kids'):
+                continue
+            ks, ku = kf(U), core(U['lab'])
+            if not comp_ok(ku, ks, U['live']) and not (id(U) in dg and ku in '135'):
+                flag('연장 구성', g, U['s'], U['e'], f"{U['lab']} 연장 안 {ks}")
+            ext_check(g, U['kids'])
+
     L = {g: legs(g) for g in DEG}
+    for g in DEG:
+        ext_check(g, L[g])
     for gi, g in enumerate(DEG):
         Lg = L[g]
         up_ = L[DEG[gi - 1]] if gi else []
@@ -60,7 +114,7 @@ def check(lv_rows, t, c):
                 continue
             if gi and par(a) != par(b):
                 continue
-            if not (NEXT.get(ka) == kb or (ka in ('5', 'C', 'E', 'Y', 'Z') and kb in ('1', 'A', 'W'))):
+            if not (NEXT.get(ka) == kb or (ka, kb) == ('X', 'Z') or (ka in ('5', 'C', 'E', 'Y', 'Z') and kb in ('1', 'A', 'W'))):
                 flag('순서', g, a['s'], b['e'], f"{a['lab']} 다음 {b['lab']}")
         for x in Lg:
             i0, i1 = ci(x['s']), ci(x['e'])
@@ -76,20 +130,22 @@ def check(lv_rows, t, c):
         if gi == len(DEG) - 1:
             continue
         sub = DEG[gi + 1]
-        bnd = {x['s'] for x in Lg if ci(x['s']) and ci(x['s']) > 3}
+        UL = list(units(Lg))
+        bnd = {x['s'] for x in UL if ci(x['s']) and ci(x['s']) > 3}
         for x in L[sub]:
             if any(x['s'] < b_ < x['e'] for b_ in bnd):
                 flag('경계 가로지름', sub, x['s'], x['e'], f"{x['lab']} 가 {g} 경계를 가로지름")
-        for U in Lg:
+        kidsf = lambda U: [x for x in L[sub] if x['s'] >= U['s'] and x['e'] <= U['e'] and not (x['s'] == U['s'] and x['e'] == U['e'])]
+        dg = diag_ids(UL, lambda U: ''.join(core(x['lab']) for x in kidsf(U)) or None)
+        for U in UL:
             if U['dup'] == 2:
                 continue
-            kids = [x for x in L[sub] if x['s'] >= U['s'] and x['e'] <= U['e'] and not (x['s'] == U['s'] and x['e'] == U['e'])]
+            kids = kidsf(U)
             if not kids or ci(U['s']) is None or ci(U['s']) <= 3:
                 continue
             ks = ''.join(core(x['lab']) for x in kids)
             ku = core(U['lab'])
-            full = ('12345',) if ku in '135' else (('12345', 'ABC', 'WXY') if ku in 'AC' else ('ABC', 'ABCDE', 'WXY', 'WXYXZ'))
-            good = ks in full or (U['live'] and any(z.startswith(ks) for z in full))
+            good = comp_ok(ku, ks, U['live']) or (id(U) in dg and ku in '135')
             if not good:
                 flag('하위 구성', sub, U['s'], U['e'], f"{g} {U['lab']} 안 {sub} {ks}")
             kl = [(lg(x['s']), lg(x['e'])) for x in kids]

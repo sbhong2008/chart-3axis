@@ -452,6 +452,7 @@ def ewh_one(args):
 
 
 EH_J = None   # 배포된 직전 파동 기록 묶음(미리 받음)
+EH_RESTORE = False   # 규칙 버전이 바뀐 날 옛 기록 날짜를 새 규칙으로 다시 세어 복원 — 엔진 v2(12/13)는 종목당 계산이 5~10배라 이번엔 끔(옛 기록 버림)
 EH_OLD = {}   # 규칙 버전이 바뀌었을 때: id → 옛 기록 날짜들(새 규칙으로 같은 날짜를 다시 세어 기록 복원, 사용자 12/12)
 RFUT = {}     # id → 복원 계산 Future(대장주 아닌 종목, 장기 일봉을 받은 자리에서 바로 별도 프로세스로)
 _RP = None
@@ -475,7 +476,9 @@ def eh_prefetch():
             log('파동 기록 받기 실패', t + 1, e)
         time.sleep(3 + 5 * t)
     EH_J = j
-    if j and j.get('v') != EW_VER:
+    if j and j.get('v') != EW_VER and not EH_RESTORE:
+        log(f'파동 규칙이 바뀜 {j.get("v")} → {EW_VER}: 옛 기록은 버리고 새로 쌓음(엔진 v2, 복원 끔)')
+    elif j and j.get('v') != EW_VER:
         EH_OLD = {k: sorted({d for ds, _ in (v.get('h') or []) for d in ds}) for k, v in (j.get('d') or {}).items()}
         log(f'파동 규칙이 바뀜 {j.get("v")} → {EW_VER}: 옛 기록 {len(EH_OLD)}종목 · {sum(map(len, EH_OLD.values()))}시점을 새 규칙으로 다시 세어 복원')
 
@@ -586,15 +589,53 @@ def keep(k, b, start):
         EWL[k] = (b, None, start)
     elif k in EH_OLD:
         restore_submit(k, b, start)
+    if b:
+        EWFUT[k] = _ew_pool().submit(ew_job, (k, b, d, PINS.get(k)))   # 엘리엇 본 계산 = 별도 프로세스(엔진 v2 종목당 약 0.5~1초)
+    return d
+
+
+EWFUT = {}    # id → 엘리엇 본 계산 Future
+_EWP = None
+
+
+def _ew_pool():
+    global _EWP
+    with _RLK:
+        if _EWP is None:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor
+            _EWP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'))
+        return _EWP
+
+
+def ew_job(args):
+    """엘리엇 본 계산(별도 프로세스): 장기 일봉 b → 주봉 상태, 화면 일봉 d → 파동"""
+    k, b, d, pins = args
     try:
         ws = elliott.weekly_state(b)
-        EW[k] = elliott.analyze_rest(d, ws, pins=PINS.get(k))
-        if not k.startswith('SEC:'):
-            EWS[k] = elliott.state_dump(ws)
+        return k, elliott.analyze_rest(d, ws, pins=pins), (None if k.startswith('SEC:') else elliott.state_dump(ws)), None
     except Exception as e:
-        log('엘리엇 실패', k, e)
-        EW_FAIL.add(k)
-    return d
+        return k, None, None, repr(e)
+
+
+def ew_collect():
+    """본 계산 결과 모음 — 예외 종목은 EW_FAIL(직전 배포 파동 유지)"""
+    t0, nf = time.time(), 0
+    for k, f_ in EWFUT.items():
+        try:
+            _, ew, st, err = f_.result()
+        except Exception as e:
+            ew, st, err = None, None, repr(e)
+        if ew is None:
+            log('엘리엇 실패', k, err)
+            EW_FAIL.add(k); nf += 1
+            continue
+        EW[k] = ew
+        if st is not None:
+            EWS[k] = st
+    if _EWP is not None:
+        _EWP.shutdown()
+    log(f'엘리엇 본 계산 {len(EWFUT)}종목 (실패 {nf}) 대기 {time.time() - t0:.0f}초')
 
 
 def nodiv(lv, b):
@@ -941,6 +982,8 @@ def main():
 
     if a.update_sector_lock or a.sector_diff:
         return                                               # 고정표 갱신·미리 보기만 하고 끝
+
+    ew_collect()
 
     # 3) 섹터지수 (ETF·지표 제외, 종목 2개 이상)
     groups = defaultdict(list)
