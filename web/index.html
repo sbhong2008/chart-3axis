@@ -789,17 +789,19 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     const WG=waveGroups(),dcnt={};for(const g of WG){const x=ch.timeScale().timeToCoordinate(g.time);if(x==null||x<0||x>W)continue;for(const r of g.rows)dcnt[r.deg]=(dcnt[r.deg]||0)+1}
     // 하위 등급 글자는 최근 상위 파동 2개 안에서만(사용자 12/13 '아직도 어지럽다') — 옛 구간은 상위 글자만, 선은 그대로.
     // 글자 밀도: 그 등급이 보이는 구간에서 꼭짓점 사이 평균 40px 미만이면 글자 숨김(확대하면 나타남)
-    const allD=Object.keys(dcnt).sort((x,y)=>DEGO.indexOf(x)-DEGO.indexOf(y)),dense=new Set();let lowCut=null,shownD=[];
-    for(const d of allD){
-      if(!shownD.length){if(W/dcnt[d]<40){dense.add(d);continue}shownD.push(d);
-        const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)).map(g=>g.time))].sort();if(tt.length>=3)lowCut=tt[tt.length-3];continue}
-      const x0=lowCut?Math.max(0,ch.timeScale().timeToCoordinate(lowCut)??0):0;
-      const n=WG.filter(g=>(!lowCut||g.time>=lowCut)&&g.rows.some(r=>r.deg===d)).length;
-      if(n&&(W-x0)/n<40){dense.add(d);continue}shownD.push(d)}
+    // 촘촘한 등급도 글자를 다 숨기지 않고 오른쪽(최근) 꼭짓점부터 평균 40px 이상이 되는 데까지는 보임(사용자 12/13 '문자가 안 보인다') — 그 앞만 숨김
+    const TS=ch.timeScale(),dcut={};
+    const sfx=(d,from)=>{const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)&&(!from||g.time>=from)).map(g=>g.time))].sort().map(t=>[t,TS.timeToCoordinate(t)]).filter(a=>a[1]!=null&&a[1]>=0&&a[1]<=W);
+      let cut;for(let i=tt.length-1;i>=0;i--){if((W-tt[i][1])/(tt.length-i)>=14||tt.length-i<=2)cut=i}return cut==null?null:{cut:cut?tt[cut][0]:null,n:tt.length-cut}};
+    const allD=Object.keys(dcnt).sort((x,y)=>DEGO.indexOf(x)-DEGO.indexOf(y)),dense=new Set(),part=new Set();let lowCut=null,shownD=[];
+    for(const d of allD){const f=sfx(d,shownD.length?lowCut:null);if(!f){dense.add(d);continue}
+      if(f.cut){dcut[d]=f.cut;part.add(d)}
+      if(!shownD.length){shownD.push(d);const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)).map(g=>g.time))].sort();if(tt.length>=3)lowCut=tt[tt.length-3];if(f.cut&&(!lowCut||f.cut>lowCut))lowCut=f.cut;continue}
+      shownD.push(d)}
     if(ser===csA){const lg=document.createElement('div');lg.style.cssText='position:absolute;left:6px;bottom:20px;font:800 11px system-ui;background:rgba(10,12,16,.75);padding:1px 5px;border-radius:3px;white-space:nowrap';   // 등급 이니셜 범례(사용자 12/13)
       lg.innerHTML=[['C','사이클'],['P','프라이머리'],['I','인터미디에이트'],['M','마이너']].map(([k,d])=>`<span style="color:${d==='사이클'?'#fff':DEGC[d]}">${k}</span><span style="color:#9aa4b2;font-weight:500"> ${d}</span>`).join(' · ');lay.appendChild(lg)}
-    if(dense.size&&ser===csA){const hn=document.createElement('div');hn.style.cssText='position:absolute;left:6px;bottom:4px;font:600 11px system-ui;color:#9aa4b2;background:rgba(10,12,16,.7);padding:1px 4px;border-radius:3px';hn.textContent=[...dense].join('·')+' 글자는 확대하면 보임';lay.appendChild(hn)}
-    for(const g of WG){const rows=g.rows.filter(r=>(showMinute||r.deg!=='마이뉴트')&&!dense.has(r.deg)&&!(lowCut&&r.deg!==shownD[0]&&g.time<lowCut));if(!rows.length)continue;
+    if((dense.size||part.size)&&ser===csA){const hn=document.createElement('div');hn.style.cssText='position:absolute;left:6px;bottom:4px;font:600 11px system-ui;color:#9aa4b2;background:rgba(10,12,16,.7);padding:1px 4px;border-radius:3px';hn.textContent=[...dense,...part].map(d=>d+(part.has(d)?' 앞쪽':'')).join('·')+' 글자는 확대하면 보임';lay.appendChild(hn)}
+    for(const g of WG){const rows=g.rows.filter(r=>(showMinute||r.deg!=='마이뉴트')&&!dense.has(r.deg)&&!(dcut[r.deg]&&g.time<dcut[r.deg])&&!(lowCut&&r.deg!==shownD[0]&&g.time<lowCut));if(!rows.length)continue;
       // 쌓는 순서(사용자 12/11): 고점 위 = 위에서부터 S·P·I·마이너, 저점 아래 = 반대(마이너가 봉 가까이) → 큰 등급이 항상 봉에서 가장 멀리
       const ord=rows.slice().sort((x,y)=>DEGO.indexOf(x.deg)-DEGO.indexOf(y.deg));if(g.pos==='belowBar')ord.reverse();
       const R=ord.map(r=>({text:r.text,col:DEGC[r.deg]||LABC,dc:DEGC[r.deg]||'#ffd54f',m:r.m,deg:r.deg,prov:r.prov}));
@@ -905,7 +907,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       return false};
     const hitAt=(it,t)=>placed.find(p=>it.left<p.left+p.w+2&&p.left<it.left+it.w+2&&t<p.top+p.h+1&&p.top<t+it.h+1);
     const slide=(it,t,up,n)=>{for(let i=0;i<n;i++){const hit=hitAt(it,t);if(!hit)return t;t=up?hit.top-it.h-2:hit.top+hit.h+2}return hitAt(it,t)?null:t};
-    for(const it of items.sort((a,b)=>a.pri-b.pri||a.left-b.left)){
+    for(const it of items.sort((a,b)=>a.pri-b.pri||b.left-a.left)){
       if(it.fix){it.el.style.left=it.left+'px';it.el.style.top=it.top+'px';placed.push(it);continue}
       if(it.keep){   // 차트패턴 글자 = 숨기지 않고 겹치지 않는 자리로(먼저 바깥쪽, 화면 끝에 막히면 반대쪽)
         let t=slide(it,it.top,it.up,30);if(t==null||t<0||t>H-it.h)t=slide(it,it.top,!it.up,30);
