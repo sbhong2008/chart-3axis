@@ -885,7 +885,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
         else if(x.k==='사이퍼'&&P_.length===5){const [X,,,C_,D]=P_;if(C_!==X)dr=`D = XC ${pc(Math.abs(D-C_)/Math.abs(C_-X))}`}
         else if(x.k==='ABCD'&&P_.length===4){const [A,B,C_,D]=P_;if(B!==A)dr=`CD = AB ${pc(Math.abs(D-C_)/Math.abs(B-A))}`}
         if(dr){const [dt,dv]=x.pts[x.pts.length-1],tD=snapT(dt),xD=tD?ch.timeScale().timeToCoordinate(tD):null,yD=ser.priceToCoordinate(+dv);
-          if(xD!=null&&yD!=null&&xD>=0&&xD<=W){const kD=tD+'|'+x.up;if(!dmap.has(kD))dmap.set(kD,{xD,yD,col,up:x.up,t:[]});const g=dmap.get(kD);const tx=`${x.k} ${dr.split(' ').pop()}`;if(!g.t.includes(tx))g.t.push(tx)}}
+          if(x.up&&xD!=null&&yD!=null&&xD>=0&&xD<=W){const kD=tD+'|'+x.up;if(!dmap.has(kD))dmap.set(kD,{xD,yD,col,up:x.up,t:[]});const g=dmap.get(kD);const tx=`${x.k} ${dr.split(' ').pop()}`;if(!g.t.includes(tx))g.t.push(tx)}}
         const why=[typeof prn!=='undefined'&&x.hx?prn:dr,`${x.up?'상승':'하락'} 신호 ${x.d.slice(5)}`,`엘리엇 ${x.ew}${x.el?'('+x.el+')':''}`,x.tgt?`목표 ${(+x.tgt).toLocaleString(undefined,{maximumFractionDigits:x.tgt<100?2:0})}`:'',pass?`검증 통과 ${sc}/5`:''].filter(Boolean).join(' · ');
         const el=document.createElement('div');el.style.cssText=`position:absolute;font:700 11px/1.25 system-ui,sans-serif;color:${col};text-align:center;white-space:nowrap;background:rgba(10,12,16,.75);border-radius:3px;padding:0 3px`;
         el.innerHTML=`<div>${esc(x.k)}${x.up?'↑':'↓'}</div><div style="border-top:2px solid ${col};margin:1px 0"></div><div style="font-weight:500;color:#c9d1d9">${esc(why)}</div>`;lay.appendChild(el);
