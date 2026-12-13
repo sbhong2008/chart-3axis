@@ -9,12 +9,16 @@
 지금 상태 비교: 최근 20거래일 패턴 방향 ↔ 엘리엇 진행 중 인터미디에이트 방향(같음 = 일치, 다름 = 충돌)."""
 import math
 
-# 비율 허용 범위(트레이딩뷰·하모닉 통상값, 넓게)
+# 하모닉 = 사용자 12/13 원칙 문서 그대로(점 값은 ±0.03, 구간은 양끝 ±0.02 허용 — 종가 꼭지 오차) — 일반 가격 비율
+#  가틀리: AB = XA 61.8% · BC = AB 61.8~78.6% · CD = BC 127~161.8% · D = XA 78.6%(그림)
+#  버터플라이: AB = XA 78.6%(그림) · D = XA 127.2~161.8% 확장 · A~D 안 유효 ABCD(BC 38.2~88.6%·CD 161.8~261.8%) · BCD 시간 = XAB 시간의 61.8~161.8%
+#  크랩: AB = XA 38.2~61.8% · BC = AB 38.2~88.6% · CD = BC 224~361.8%(문서 '9.64' 는 3.618 오기로 봄) · D = XA 161.8%(그림)
+#  박쥐: AB = XA 38.2~50% · BC = AB 38.2~88.6% · CD = BC 161.8~261.8% · D = XA 88.6%(그림)
 HARM = {   # 이름: (AB/XA, BC/AB, CD/BC, AD/XA)
-    '가틀리': ((.55, .68), (.382, .886), (1.13, 1.618), (.75, .82)),
-    '뱃': ((.35, .52), (.382, .886), (1.618, 2.618), (.85, .92)),
-    '버터플라이': ((.75, .82), (.382, .886), (1.618, 2.618), (1.27, 1.618)),
-    '크랩': ((.382, .618), (.382, .886), (2.24, 3.618), (1.55, 1.70)),
+    '가틀리': ((.588, .648), (.598, .806), (1.25, 1.638), (.756, .816)),
+    '뱃': ((.362, .52), (.362, .906), (1.598, 2.638), (.856, .916)),
+    '버터플라이': ((.756, .816), (.362, .906), (1.598, 2.638), (1.25, 1.638)),
+    '크랩': ((.362, .638), (.362, .906), (2.22, 3.638), (1.588, 1.648)),
 }
 ABCD_R = ((.382, .886), (1.13, 2.618), (.75, 1.33))        # BC/AB, CD/BC, CD/AB(AB = CD)
 CYPHER = ((.382, .618), (1.13, 1.414), (.75, .82))          # AB/XA, XC/XA, CD/XC(D = XC 의 78.6% 되돌림)
@@ -69,17 +73,6 @@ def find(bars, th):
             ab, bc, cd = abs(B - A), abs(C_ - B), abs(D - C_)
             if ab and bc and _in(bc / ab, ABCD_R[0]) and _in(cd / bc, ABCD_R[1]) and _in(cd / ab, ABCD_R[2]) and (D < B if up else D > B):
                 out.append({'k': 'ABCD', 'up': int(up), 'pts': [(x[0], x[2]) for x in q[-4:]], 'i': cf})
-        if len(q) >= 5:                                     # XABCD 하모닉·사이퍼
-            X, A, B, C_, D = v[-5:]
-            xa, ab, bc, cd = abs(A - X), abs(B - A), abs(C_ - B), abs(D - C_)
-            if xa and ab and bc:
-                for nm, (r1, r2, r3, r4) in HARM.items():
-                    if _in(ab / xa, r1) and _in(bc / ab, r2) and _in(cd / bc, r3) and _in(abs(D - A) / xa, r4):
-                        out.append({'k': nm, 'up': int(up), 'pts': [(x[0], x[2]) for x in q[-5:]], 'i': cf})
-                        break
-                xc = abs(C_ - X)
-                if (C_ > A) == up and _in(ab / xa, CYPHER[0]) and _in(xc / xa, CYPHER[1]) and xc and _in(cd / xc, CYPHER[2]):
-                    out.append({'k': '사이퍼', 'up': int(up), 'pts': [(x[0], x[2]) for x in q[-5:]], 'i': cf})
         if len(q) >= 6:                                     # 쓰리 드라이브: 시작·D1·R1·D2·R2·D3(같은 방향 세 번)
             S, D1, R1, D2, R2, D3 = v[-6:]
             sg = -1 if up else 1
@@ -126,6 +119,93 @@ def find(bars, th):
     return out
 
 
+HARM_C = {'가틀리': (.618, .786), '뱃': (.5, .886), '버터플라이': (.786, 1.27), '크랩': (.55, 1.618)}   # 이상값(B = AB/XA, D = AD/XA) — 여러 개 맞을 때 가까운 것
+def find_xabcd(bars, th):
+    """XABCD 하모닉·사이퍼(사용자 12/13 '나타난 패턴을 못 찾으면 안 된다'): 촘촘한 종가 지그재그(문턱 ×0.5) 꼭지 중
+    X 저점 → A 고점 → B 저점 → C 고점 → D 저점을 연속 꼭지가 아니어도 고름 — 단 각 꼭지는 그 다리의 극점
+    (D = C~D 최저, C = B~D 최고, B = A~C 최저, A = X~B 최고, X = X~A 최저)이라 사이 흔들림이 있어도 구조는 같음.
+    비율 = 일반 가격(트레이딩뷰·피보나치 표준), XA 폭 ≥ 문턱. 신호 봉 = D 가 촘촘한 문턱만큼 되돌아 확정된 날(미래 안 봄).
+    D 하나에 가장 이상값에 가까운 해석 하나."""
+    C = [b['close'] for b in bars]
+    n = len(C)
+    P = zz(C, th * 0.5)
+    out, used = [], set()
+
+    def counter(i, j, up):
+        """i~j 다리 안 가장 큰 반대 움직임(상승 다리 = 고점 뒤 눌림, 하락 다리 = 저점 뒤 반등)"""
+        m, ex = 0.0, C[i]
+        for k in range(i, j + 1):
+            if up:
+                ex = max(ex, C[k]); m = max(m, ex - C[k])
+            else:
+                ex = min(ex, C[k]); m = max(m, C[k] - ex)
+        return m
+
+    for e, (di, dk, Dv, dconf) in enumerate(P):
+        if dk != 'L' or di < n - 300:
+            continue
+        best = None
+        # C 후보: D 앞 고점, D 가 C~D 최저(그보다 낮은 저점 만나면 멈춤), C = B~D 최고 → 뒤로 가며 신고점만
+        hiC = -1
+        for c in range(e - 1, -1, -1):
+            if P[c][1] == 'L' and P[c][2] < Dv:
+                break
+            if P[c][1] != 'H' or P[c][2] <= hiC:
+                continue
+            hiC = Cv = P[c][2]
+            loB = float('inf')
+            for bq in range(c - 1, -1, -1):
+                if P[bq][1] == 'H' and P[bq][2] > Cv:
+                    break
+                if P[bq][1] != 'L' or P[bq][2] >= loB:
+                    continue
+                loB = Bv = P[bq][2]
+                hiA = -1
+                for aq in range(bq - 1, -1, -1):
+                    if P[aq][1] == 'L' and P[aq][2] < Bv:
+                        break
+                    if P[aq][1] != 'H' or P[aq][2] <= hiA:
+                        continue
+                    hiA = Av = P[aq][2]
+                    loX = float('inf')
+                    for xq in range(aq - 1, -1, -1):
+                        if P[xq][1] == 'H' and P[xq][2] > Av:
+                            break
+                        if P[xq][1] != 'L' or P[xq][2] >= loX:
+                            continue
+                        loX = Xv = P[xq][2]
+                        if di - P[xq][0] > 250 or Av / Xv - 1 < th:
+                            continue
+                        xa, ab, bc, cd = Av - Xv, Av - Bv, Cv - Bv, Cv - Dv
+                        if xa <= 0 or ab <= 0 or bc <= 0 or cd <= 0:
+                            continue
+                        if (P[xq][0], P[aq][0], P[bq][0], P[c][0]) in used:
+                            continue                       # 같은 X·A·B·C 는 처음 확정된 D 한 번만(더 낮은 D 로 다시 세지 않음)
+                        ix, ia, ib, ic = P[xq][0], P[aq][0], P[bq][0], P[c][0]
+                        lim = min(ab, bc)                  # 다리 안 반대 움직임이 BC(·AB) 보다 크면 그 다리는 한 다리가 아님(12/13 코스맥스 크랩)
+                        if counter(ix, ia, True) >= lim or counter(ia, ib, False) >= lim or \
+                                counter(ib, ic, True) >= bc * 0.618 or counter(ic, di, False) >= lim:
+                            continue
+                        r1, r2, r3, r4 = ab / xa, bc / ab, cd / bc, (Av - Dv) / xa
+                        pts = [(P[q][0], P[q][2]) for q in (xq, aq, bq, c, e)]
+                        for nm, (q1, q2, q3, q4) in HARM.items():
+                            if nm == '버터플라이' and not _in((di - ib) / max(1, ib - ix), (.618, 1.618)):
+                                continue
+                            if _in(r1, q1) and _in(r2, q2) and _in(r3, q3) and _in(r4, q4):
+                                sc = abs(r1 - HARM_C[nm][0]) + abs(r4 - HARM_C[nm][1])
+                                if best is None or sc < best[0]:
+                                    best = (sc, nm, pts, {'ab': round(r1, 3), 'bc': round(r2, 3), 'cd': round(r3, 3), 'd': round(r4, 3)})
+                        xc = Cv - Xv
+                        if Cv > Av and _in(r1, CYPHER[0]) and _in(xc / xa, CYPHER[1]) and _in((Cv - Dv) / xc, CYPHER[2]):
+                            sc = abs((Cv - Dv) / xc - .786) + abs(xc / xa - 1.272)
+                            if best is None or sc < best[0]:
+                                best = (sc, '사이퍼', pts, None)
+        if best:
+            out.append({'k': best[1], 'up': 1, 'pts': best[2], 'i': dconf, **({'hx': best[3]} if best[3] else {})})
+            used.add(tuple(q[0] for q in best[2][:4]))
+    return out
+
+
 def detect(bars, th):
     """두 단계 문턱(작은 꼭지·큰 꼭지)으로 찾아 신호 봉 기준으로 합침(같은 패턴·같은 날은 큰 단계 우선)."""
     res = {}
@@ -133,6 +213,9 @@ def detect(bars, th):
         for p in find(bars, t):
             p['s'] = s
             res[(p['k'], p['i'], p['up'])] = p
+    for p in find_xabcd(bars, th):                         # XABCD 는 한 번(연속 아닌 꼭지까지 고르므로 문턱 단계 불필요)
+        p['s'] = 1
+        res[(p['k'], p['i'], p['up'])] = p
     return sorted(res.values(), key=lambda p: (p['i'], p['k']))
 
 
@@ -192,6 +275,23 @@ def summarize(bars, pats, ew, recent=20):
         m, lab = ew_match(p, ends, key_point(p))
         x = {'k': p['k'], 'up': p['up'], 'd': bars[p['i']]['time'], 's': p['s'],
              'pts': [[bars[i]['time'], round(v, 4)] for i, v in p['pts']], 'ew': m, 'el': lab}
+        if 'hx' in p:
+            x['hx'] = dict(p['hx'])                        # 하모닉 비율 {ab, bc, cd, d}(모두 원칙 범위 안)
+            # D 추적(사용자 12/13 'D 는 시계열로 트래킹 보정'): 신호 뒤 오늘까지 D 보다 낮은 종가가 나오면 그 저점으로 D 비율 다시 계산 —
+            # 그 패턴 D 범위 안 = 'D 보정'(새 D), 범위 밖 = '범위 이탈'(처음 이탈한 날). 매 빌드 다시 셈
+            (ix, Xv), (ia, Av) = p['pts'][0], p['pts'][1]
+            di, Dv = p['pts'][-1]
+            lo_i = min(range(di, n), key=lambda j: bars[j]['close'])
+            lo = bars[lo_i]['close']
+            if lo < Dv and Av > Xv:
+                d2 = (Av - lo) / (Av - Xv)
+                rng_d = HARM[p['k']][3] if p['k'] in HARM else None
+                if rng_d and _in(d2, rng_d):
+                    x['hx']['trk'] = ['보정', bars[lo_i]['time'], round(lo, 4), round(d2, 3)]
+                else:
+                    lim = Av - (rng_d[1] if rng_d else 1) * (Av - Xv)
+                    j = next((j for j in range(di, n) if bars[j]['close'] < lim), lo_i)
+                    x['hx']['trk'] = ['이탈', bars[j]['time'], round(lo, 4), round(d2, 3)]
         if 'neck' in p:
             x['neck'] = [[bars[i]['time'], round(v, 4)] for i, v in p['neck']]
             x['tgt'] = round(p['tgt'], 4)

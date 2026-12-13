@@ -872,19 +872,30 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
       items.push({el,pri:2.4,keep:1,left:Math.max(0,Math.min(W-w,x2-w/2)),top:2,w,h,up:false})}
     // 차트 패턴(사용자 12/13): 파동 사이가 아니라 화면 최고 고점 위에 그 기간만큼 가로 괄호 — 위 = 이름, 아래 = 이유
     if(cpOn()&&ser===csA){const vb=[];for(const b of bars){const xx=ch.timeScale().timeToCoordinate(b.time);if(xx!=null&&xx>=0&&xx<=W)vb.push(b)}
-      const yHi=vb.length?ser.priceToCoordinate(Math.max(...vb.map(b=>b.high))):null,lanes=[];
+      const yHi=vb.length?ser.priceToCoordinate(Math.max(...vb.map(b=>b.high))):null,lanes=[],dmap=new Map();
       for(const x of cpLast()){const t0=snapT(x.pts[0][0])||(x.pts[0][0]<firstT?bars[0].time:null),t1=snapT(x.d);if(!t0||!t1)continue;
         let x1=ch.timeScale().timeToCoordinate(t0),x2=ch.timeScale().timeToCoordinate(t1);if(x1==null&&x2==null)continue;x1=Math.max(0,x1??0);x2=Math.min(W,x2??W);if(x2<0||x1>W||x2<x1)continue;
         const col=x.up?'#81c784':'#ef9a9a',kk=x.k+(x.up?'↑':'↓'),st=VAL?.stats?.[mkOf(CUR.id)]?.sig?.[kk];
         // 검증 점수(사용자 12/13: 보류·약함 문구 없이, 점수제로 통과할 때만 적음) — 앞·뒤 절반 각각 20일 기준 대비 초과(ex>0)·적중차(hd>0) 4점 + 표본 100↑ 1점, 4점↑ 통과
         let sc=null;if(st&&st.h1&&st.h2){sc=[st.h1.ex>0,st.h2.ex>0,st.h1.hd>0,st.h2.hd>0,(st.all?.n||0)>=100].filter(Boolean).length}const pass=sc!=null&&sc>=4;
-        const why=[`${x.up?'상승':'하락'} 신호 ${x.d.slice(5)}`,`엘리엇 ${x.ew}${x.el?'('+x.el+')':''}`,x.tgt?`목표 ${(+x.tgt).toLocaleString(undefined,{maximumFractionDigits:x.tgt<100?2:0})}`:'',pass?`검증 통과 ${sc}/5`:''].filter(Boolean).join(' · ');
+        // XABCD 하모닉(사용자 12/13): D 가 XA 의 몇 % 되돌림(버터플라이·크랩은 확장)인지 + 차트에 D 점 표시. 사이퍼 = XC 기준, ABCD = CD/AB, 비율은 cpat.py 와 같은 기준
+        const P_=x.pts.map(q=>+q[1])   /* 비율 = cpat.py 와 같은 일반 가격(12/13) */,pc=v=>(v*100).toFixed(1).replace(/\.0$/,'')+'%';let dr='';
+        if(x.hx){const h_=x.hx,f2=v=>(+v).toFixed(2);dr=`D = XA ${pc(h_.d)}`;var prn=`D = XA ${f2(h_.d)} · AB ${f2(h_.ab)}·BC ${f2(h_.bc)}·CD ${f2(h_.cd)} 원칙 부합`+(h_.trk?(h_.trk[0]==='보정'?` · D 보정 ${h_.trk[1].slice(5)} ${(+h_.trk[2]).toLocaleString()} (XA ${f2(h_.trk[3])})`:` · 범위 이탈 ${h_.trk[1].slice(5)} (저점 XA ${f2(h_.trk[3])})`):'')}   /* 사용자 12/13 하모닉 원칙 문서 범위 안 */
+        else if(['가틀리','뱃','버터플라이','크랩'].includes(x.k)&&P_.length===5){const [X,A,,,D]=P_;if(A!==X)dr=`D = XA ${pc(Math.abs(D-A)/Math.abs(A-X))}`}
+        else if(x.k==='사이퍼'&&P_.length===5){const [X,,,C_,D]=P_;if(C_!==X)dr=`D = XC ${pc(Math.abs(D-C_)/Math.abs(C_-X))}`}
+        else if(x.k==='ABCD'&&P_.length===4){const [A,B,C_,D]=P_;if(B!==A)dr=`CD = AB ${pc(Math.abs(D-C_)/Math.abs(B-A))}`}
+        if(dr){const [dt,dv]=x.pts[x.pts.length-1],tD=snapT(dt),xD=tD?ch.timeScale().timeToCoordinate(tD):null,yD=ser.priceToCoordinate(+dv);
+          if(xD!=null&&yD!=null&&xD>=0&&xD<=W){const kD=tD+'|'+x.up;if(!dmap.has(kD))dmap.set(kD,{xD,yD,col,up:x.up,t:[]});const g=dmap.get(kD);const tx=`${x.k} ${dr.split(' ').pop()}`;if(!g.t.includes(tx))g.t.push(tx)}}
+        const why=[typeof prn!=='undefined'&&x.hx?prn:dr,`${x.up?'상승':'하락'} 신호 ${x.d.slice(5)}`,`엘리엇 ${x.ew}${x.el?'('+x.el+')':''}`,x.tgt?`목표 ${(+x.tgt).toLocaleString(undefined,{maximumFractionDigits:x.tgt<100?2:0})}`:'',pass?`검증 통과 ${sc}/5`:''].filter(Boolean).join(' · ');
         const el=document.createElement('div');el.style.cssText=`position:absolute;font:700 11px/1.25 system-ui,sans-serif;color:${col};text-align:center;white-space:nowrap;background:rgba(10,12,16,.75);border-radius:3px;padding:0 3px`;
         el.innerHTML=`<div>${esc(x.k)}${x.up?'↑':'↓'}</div><div style="border-top:2px solid ${col};margin:1px 0"></div><div style="font-weight:500;color:#c9d1d9">${esc(why)}</div>`;lay.appendChild(el);
         const w=el.offsetWidth,h=el.offsetHeight,cx=(x1+x2)/2;let ln=lanes.findIndex(r=>r<=Math.min(x1,cx-w/2)-6);if(ln<0){ln=lanes.length;lanes.push(0)}lanes[ln]=Math.max(x2,cx+w/2);
         const base=Math.max(h+2,(yHi??h*3)-8);const top=Math.max(0,base-h-ln*(h+4));
         const br=document.createElement('div');br.style.cssText=`position:absolute;left:${x1}px;width:${Math.max(4,x2-x1)}px;top:${top+h+2}px;height:5px;border:1px solid ${col};border-bottom:0;pointer-events:none`;lay.appendChild(br);   // 기간 괄호
-        items.push({el,pri:.1,fix:1,left:Math.max(0,Math.min(W-w,cx-w/2)),top,w,h,up:true})}}
+        items.push({el,pri:.1,fix:1,left:Math.max(0,Math.min(W-w,cx-w/2)),top,w,h,up:true})}
+      for(const g of dmap.values()){const dot=document.createElement('div');dot.style.cssText=`position:absolute;left:${g.xD-5}px;top:${g.yD-5}px;width:8px;height:8px;border:2px solid ${g.col};border-radius:50%;background:rgba(10,12,16,.6);pointer-events:none`;lay.appendChild(dot);   // 같은 D 의 여러 패턴 = 한 상자
+        const dl=document.createElement('div');dl.style.cssText=`position:absolute;font:700 10.5px/1.2 system-ui,sans-serif;color:${g.col};background:rgba(10,12,16,.85);border:1px solid ${g.col};border-radius:3px;padding:0 3px;white-space:nowrap`;dl.textContent=(g.up?'D↑ ':'D↓ ')+g.t.join(' · ');lay.appendChild(dl);
+        const dw=dl.offsetWidth,dh=dl.offsetHeight;items.push({el:dl,pri:1.9,keep:1,left:Math.max(0,Math.min(W-dw,g.xD-dw/2)),top:g.up?g.yD+8:g.yD-8-dh,w:dw,h:dh,up:!g.up})}}
     // 자리 잡기: 큰 파동 → 신호 → 작은 파동 순. 겹치면 위(아래)로 밀고, 낮은 순위는 두 번 넘게 밀려야 하면 그리지 않음
     const placed=[],H=lay.clientHeight;
     // 파동 꼭짓점 점 = 장애물(글자가 다른 꼭짓점을 가리지 않음, 사용자 12/13)
@@ -938,7 +949,7 @@ function patLines(){patSer.forEach(x=>chA.removeSeries(x));patSer=[];if(!patOn()
 // 차트 패턴 선: 최근 3개 패턴의 꼭지를 잇는 점선 + 목선(헤드 앤 숄더)·두 변(삼각형)
 let cpSer=[];const CPN={ABCD:['A','B','C','D'],가틀리:['X','A','B','C','D'],뱃:['X','A','B','C','D'],버터플라이:['X','A','B','C','D'],크랩:['X','A','B','C','D'],사이퍼:['X','A','B','C','D'],
   쓰리드라이브:['','D1','R1','D2','R2','D3'],헤드앤숄더:['','왼어깨','','머리','','오른어깨'],삼각형:['A','B','C','D','E']};
-const cpLast=()=>(J?.cp||[]).slice(-3);
+const cpLast=()=>{const s_=new Set(),o=[];for(const x of (J?.cp||[]).slice().reverse()){const k=x.k+x.up+JSON.stringify(x.pts);if(s_.has(k))continue;s_.add(k);o.unshift(x);if(o.length>=3)break}return o};   // 같은 꼭지의 같은 패턴(신호일만 다름)은 한 번만(12/13 SOX 가틀리 두 번)
 function cpLines(){cpSer.forEach(x=>chA.removeSeries(x));cpSer=[];if(chA)chA.priceScale('right').applyOptions({scaleMargins:{top:aTop(),bottom:aBot}});return;
   const put=(pts,col,sty,w)=>{const m=new Map();for(const [t,v] of pts){const tt=snapT(t);if(tt)m.set(tt,v)}const d=[...m].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,value])=>({time,value}));
     if(d.length<2)return;const s_=chA.addLineSeries({color:col,lineWidth:w,lineStyle:sty,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});s_.setData(d);cpSer.push(s_)};
