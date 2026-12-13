@@ -811,7 +811,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     for(const gr of groups){const x=ch.timeScale().timeToCoordinate(gr.time);if(x==null||x<0||x>W)continue;
       const b=bars[dayIdx.get(gr.time)];const y=ser.priceToCoordinate(gr.wave?b.close:gr.pos==='aboveBar'?b.high:b.low);if(y==null)continue;   // 파동 글자 = 선 꼭짓점(일 종가)에 붙임
       const el=document.createElement('div');
-      el.style.cssText=`position:absolute;font:${gr.wave?'800 12':'600 11'}px/1.2 system-ui,sans-serif;background:rgba(10,12,16,${gr.wave?.92:.6});border-radius:3px;padding:0 3px;${gr.wave?`border:1px solid ${gr.rows[0].dc};letter-spacing:.2px;${gr.rows.some(r=>r.deg==='사이클')?'background:#f2f2f2;':''}`:''}white-space:nowrap;text-align:center`;
+      el.style.cssText=`position:absolute;font:${gr.wave?'800 10.5':'600 11'}px/1.2 system-ui,sans-serif;background:rgba(10,12,16,${gr.wave?.92:.6});border-radius:3px;padding:0 2px;${gr.wave?`border:1px solid ${gr.rows[0].dc};letter-spacing:.2px;${gr.rows.some(r=>r.deg==='사이클')?'background:#f2f2f2;':''}`:''}white-space:nowrap;text-align:center`;
       const MV=window.__mv,pm=r=>r.m&&MV?MV.mark(r.m):'';
       el.innerHTML=gr.rows.map((r,q)=>`<div data-q="${q}"${r.m?` data-m="${r.m.deg}|${r.m.e}"`:''} style="color:${r.col}${MV?.on&&r.m?';pointer-events:auto;cursor:grab;touch-action:none;user-select:none;padding:3px 5px':''}${MV?.sel&&r.m&&MV.sel.deg===r.m.deg&&MV.sel.e===r.m.e?';outline:2px solid #4dd0e1;border-radius:3px':''}">${labHtml(r.text)}${pm(r)}</div>`).join('');
       if(MV?.on)el.querySelectorAll('[data-m]').forEach(d=>{const r=gr.rows[+d.dataset.q];if(r.m)d.onpointerdown=ev=>{ev.stopPropagation();ev.preventDefault();MV.drag(r.m,ev)}});   // 누르고 끌어 새 날에 놓기(그냥 누르면 고르기)
