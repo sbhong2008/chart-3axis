@@ -96,6 +96,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
   <button class="tab" data-v="B">B 3단</button>
   <button class="tab" data-v="C">C 산점도</button>
   <button class="tab" data-v="S">섹터</button>
+  <button class="tab" data-v="W" title="관심종목 — 차트 위 ☆ 를 눌러 추가(이 기기에 저장)">관심</button>
   <button class="tab" data-v="O" title="오닐 주목 항목 — 한국장·미국장 / 지수·ETF·종목">오닐</button>
   <button class="tab" data-v="V">검증</button>
   <button class="tab" id="lockbtn" title="잠금(접속 코드 다시 입력)" onclick="lockNow()">🔒</button>
@@ -165,6 +166,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
   대장주 = 섹터 내 시가총액 상위(미국은 20일 평균 거래대금 상위로 대체). 대세주 = 강세 국면이면서 20일·60일 수익률이 모두 플러스인 종목 중 60일 수익률 상위(데이터 이상 종목 제외).
   순위 = 섹터지수 부호ADX 순. 어제·1주·1달 = 1·5·20거래일 전 같은 기준의 순위와 지금까지 이동(▲ 올라옴 · ▼ 내려감 · 5계단 이상 굵게). 상태 표시이며 예측 아님.</div>
 </section>
+<section id="W" class="view"><div id="wbody" class="desc">불러오는 중…</div></section>
 <section id="O" class="view"><div id="obody" class="desc">불러오는 중…</div></section>
 <section id="V" class="view"><div id="vbody" class="desc">검증 데이터를 불러오는 중…</div></section>
 <section id="S" class="view">
@@ -286,7 +288,7 @@ function showTab(v,push=true){
   if(push&&CUR&&new URLSearchParams(location.search).get('t')!==v)history.pushState({d:depth()+1},'',navUrl(CUR.id,v));
   document.querySelectorAll('header .tab').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id===v));
-  localStorage.setItem('tab',v);updBack();if(v==='C'&&window.onShowC)window.onShowC();if(v==='S')drawSector();if(v==='H')drawHome();if(v==='V')drawVal();if(v==='O')drawOneil();}
+  localStorage.setItem('tab',v);updBack();if(v==='C'&&window.onShowC)window.onShowC();if(v==='S')drawSector();if(v==='H')drawHome();if(v==='V')drawVal();if(v==='O')drawOneil();if(v==='W')drawWatch();}
 document.querySelectorAll('header .tab[data-v]').forEach(b=>b.onclick=()=>showTab(b.dataset.v));
 
 // ---------- 검색 ----------
@@ -305,6 +307,37 @@ q.onkeydown=e=>{if(e.key==='ArrowDown'){act=Math.min(act+1,hits.length-1);render
 q.onblur=()=>setTimeout(()=>sg.style.display='none',150);
 function go(id){localStorage.setItem('last',id);const cur=localStorage.getItem('tab'),t=['B','C'].includes(cur)?cur:'A';
   sessionStorage.setItem('navd',String(depth()+1));location.href=navUrl(id,t);}  // 새 페이지에서 깊이를 이어받음
+
+// ---------- 관심종목(사용자 12/15): 차트 위 ☆ = 넣기·빼기, '관심' 탭 = 목록(이 기기 localStorage 'watch', 넣은 순) ----------
+const wList=()=>{try{return JSON.parse(localStorage.getItem('watch')||'[]')}catch(e){return[]}};
+const wOn=id=>wList().includes(id);
+const wToggle=id=>{const l=wList(),i=l.indexOf(id);if(i<0)l.push(id);else l.splice(i,1);localStorage.setItem('watch',JSON.stringify(l))};
+let WSORT=null;
+// 파동 칸(사용자 12/15 '조금 직관적으로'): 등급 이름 + 'n파' + 뜻 색(1·3·5 추진 = 초록, 2·4 되돌림 = 주황, A·C 조정 = 빨강, B 반등 = 회색, W·X·Y·Z = 복합 조정), 연장 안 위치는 작게 '(연장 안 3)'
+const WVN={'사이클':'사이클','프라이머리':'프라이머리','인터미디에이트':'인터','마이너':'마이너'},WVC=w=>/^[135]$/.test(w)?'#7fdca8':/^[24]$/.test(w)?'#ffb74d':/^[AC]$/.test(w)?'#ff8a80':w==='B'?'#cfd8dc':'#b39ddb';
+const wvNice=it=>(it.wv||[]).map(([d,l])=>{const p=String(l).split('-').map(ukey),w=p[0],x=p.length>1?p[p.length-1]:'';
+  return `<span style="display:inline-block;margin:1px 6px 1px 0;padding-left:5px;border-left:3px solid ${DEGC0[d]==='#000000'?'#e8eaed':DEGC0[d]}"><small class="muted">${WVN[d]||d}</small> <b style="color:${WVC(w)}">${w}파</b>${x?` <small class="muted">(연장 안 ${x})</small>`:''}</span>`}).join('');
+function drawWatch(){const el=document.getElementById('wbody');if(!el)return;if(!U.length){el.textContent='불러오는 중…';return}
+  const ids=wList(),M=new Map(U.map(it=>[it.id,it])),l0=ids.map(id=>M.get(id)).filter(Boolean);
+  if(!l0.length){el.innerHTML='관심종목이 없습니다. 종목 차트 위 이름 왼쪽 <b>☆</b> 를 누르면 여기에 모입니다(이 기기에 저장).';return}
+  const GN={B:'①',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'';
+  const C={n:['종목',it=>`${it.n} <small class="muted">${it.id.split(':')[1].replace(/^(KR|US)\d+$/,'')}</small>`,it=>it.n],
+    s:['섹터',it=>it.s||'',it=>it.s||null],c:['종가',it=>fmtP(it.c),it=>it.c],ch:['등락',it=>pc(it.ch),it=>it.ch],
+    r20:['20일',it=>pc(it.r20),it=>it.r20],r60:['60일',it=>pc(it.r60),it=>it.r60],rg:['국면',it=>rgBadge(it.rg),it=>ssK.rg(it.rg)],
+    rs:['RS',it=>it.rs?`<b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b>`:'-',it=>it.rs||null],
+    wv:['파동(큰 → 작은 등급)',wvNice,ssK.wv],grp:['오닐 묶음',it=>gtxt(it.grp),it=>it.grp||null],
+    pk:['바닥 패턴',it=>it.pk?`${it.pk[0]} <small class="muted">${it.pk[1]}</small>`:'',it=>it.pk?.[0]||null],
+    cp:['차트패턴',it=>it.cpk?`${it.cpk[0]} <small class="muted">${String(it.cpk[1]).slice(5)}</small>`:'',it=>it.cpk?.[1]||null],
+    sig:['최근 신호',it=>it.sig?`${sigHtml(it)} <small class="muted">${it.sig[0].slice(5)}</small>`:'',it=>it.sig?.[0]||null]};
+  const ASC={n:1,s:1,rg:1,wv:1,grp:1,pk:1};let l=l0;
+  if(WSORT){const [k,d]=WSORT,f=C[k][2];l=[...l0].sort((a,b)=>{const x=f(a),y=f(b);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})}
+  const ks=Object.keys(C);
+  el.innerHTML=`<div style="margin-bottom:6px">${l0.length}종목 · 머리글 누르기 = 정렬 · 행 누르기 = 차트 · ✕ = 빼기 <span class="muted">(이 기기에만 저장)</span><br><small class="muted">파동 글자 색: <b style="color:#7fdca8">1·3·5 추진</b> · <b style="color:#ffb74d">2·4 되돌림</b> · <b style="color:#ff8a80">A·C 조정</b> · <b style="color:#cfd8dc">B 반등</b> · <b style="color:#b39ddb">W·X·Y·Z 복합 조정</b> · 왼쪽 막대 = 등급 색 · '연장 안 n' = 그 파동을 다시 나눈 안쪽 위치</small></div>
+    <div class="otw"><table><thead><tr>${ks.map(k=>`<th class="wsort" data-k="${k}" style="cursor:pointer;white-space:nowrap${k==='wv'?';text-align:left':''}">${C[k][0]}${WSORT&&WSORT[0]===k?(WSORT[1]>0?' ▲':' ▼'):''}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${l.map(it=>`<tr data-id="${it.id}" style="cursor:pointer">${ks.map(k=>`<td${k==='wv'?' style="text-align:left"':''}>${C[k][1](it)}</td>`).join('')}<td><button class="tab wdel" data-id="${it.id}" style="padding:0 7px" title="관심종목에서 빼기">✕</button></td></tr>`).join('')}</tbody></table></div>`;
+  el.querySelectorAll('th.wsort').forEach(h=>h.onclick=()=>{const k=h.dataset.k,a=ASC[k]?1:-1;WSORT=!WSORT||WSORT[0]!==k?[k,a]:WSORT[1]===a?[k,-a]:null;drawWatch()});
+  el.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>go(tr.dataset.id));
+  el.querySelectorAll('.wdel').forEach(b=>b.onclick=e=>{e.stopPropagation();wToggle(b.dataset.id);drawWatch();const st=document.getElementById('wstar');if(st&&CUR&&CUR.id===b.dataset.id)st.textContent='☆'})}
 
 // ---------- 섹터 ----------
 const secName=it=>it.s;
@@ -1299,11 +1332,12 @@ window.__chart={N,bars,adx,pdi,mdi,score,sq,ew,markers,ddn,churn,bigd}; // 점�
   if(!CUR.id.startsWith('SEC:'))document.getElementById('ssec').value=CUR.s;
   const it=CUR,code=it.id.split(':')[1];
   document.title=`${it.n} · 3축 차트`;
-  document.getElementById('tinfo').innerHTML=`<b>${it.n}</b><span class="muted">${it.id.startsWith('SEC')?'':code} · ${it.m}</span>
+  document.getElementById('tinfo').innerHTML=`<button class="tab" id="wstar" style="padding:0 8px;font-size:16px;line-height:1.5"></button><b>${it.n}</b><span class="muted">${it.id.startsWith('SEC')?'':code} · ${it.m}</span>
     <a class="lk" id="tsec">${it.s}</a><span>${it.d} 종가 <b>${fmtP(it.c)}</b> <span class="${it.ch>=0?'up':'dn'}">${it.ch>=0?'+':''}${it.ch}%</span></span>
     ${rgBadge(it.rg)}<span>점수 ${it.sc} · 부호ADX ${it.sa}</span>${it.rs?`<span title="상대 강도: 최근 12개월(최근 분기 2배) 수익률의 시장 내 백분위 1~99, 80↑ = 주도주 후보${it.id.startsWith('SEC')?' (섹터: 소속 종목 평균의 섹터 간 백분위)':''}">RS <b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b></span>`:''}${(it.fl||[]).length?`<span class="wk">⚠ ${it.fl.join('·')}</span>`:''}${(it.wv||[]).length?`<span>파동 ${it.wv.map(([d,l,st])=>{const p=String(l).split('-'),lab=p.pop();return `<b style="color:${LABC};border-bottom:2px solid ${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${fmtW(d,lab,p.join('-'))}</b>`}).join(' ')}</span>`:''}${it.dd!=null?`<span class="${it.dd>=3?'wk':''}" title="최근 4주(20거래일) 분산일 수 — 3~5회면 보유 재평가·현금 확보(오닐)">분산일 ${it.dd}/4주</span>`:''}${it.sr!=null?`<span title="거래량 중 공매도 비중 (미국 FINRA 보고분 / 국내 KRX)">공매도 ${it.sr}%</span>`:''}
     <span class="muted">갱신 ${new Date(UPD).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>`;
   document.getElementById('tsec').onclick=()=>{document.getElementById('ssec').value=it.s;showTab('S')};
+  {const b=document.getElementById('wstar'),upd=()=>{const on=wOn(it.id);b.textContent=on?'★':'☆';b.style.color=on?'#ffd54f':'#9aa4b2';b.title=on?'관심종목에서 빼기':'관심종목에 넣기(관심 탭)'};upd();b.onclick=()=>{wToggle(it.id);upd()}}
   try{const j=await (await fetch(pathOf(it),{cache:'no-cache'})).json();
     const bars=j.t.map((t,i)=>({time:t,open:j.o[i],high:j.h[i],low:j.l[i],close:j.c[i],volume:j.v[i],...(j.sr&&j.sr[i]!=null?{sr:j.sr[i]}:{})}));
     const mk=mkOf(it.id);SIGV={};if(mk&&VAL?.stats?.[mk]?.sig)for(const[k,x]of Object.entries(VAL.stats[mk].sig))SIGV[k]=x.v;
