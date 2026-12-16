@@ -54,16 +54,17 @@ RELAX_PEN = 6.0         # 규칙을 지키는 해석이 없을 때만: 규칙 �
 # 패턴: (하위 종류, 표기, 감점)
 PAT = {
     'imp': (('impD', 'cor', 'imp', 'corT', 'impD'), '12345', 0.0),
-    'diag': (('cor', 'cor', 'cor', 'cor', 'cor'), '12345', 0.8),
+    'diag': (('zzk', 'zzk', 'zzk', 'zzk', 'zzk'), '12345', 0.8),   # 대각 다섯 자리 = 지그재그·이중 지그재그만(원칙, 사용자 12/16)
     'zz': (('impD', 'cor', 'impD'), 'ABC', 0.0),
     'flat': (('cor', 'corT', 'impD'), 'ABC', 0.1),
     'tri': (('cor', 'cor', 'cor', 'cor', 'cor'), 'ABCDE', 0.5),
     'wxy': (('cor', 'corT', 'corT'), 'WXY', 1.0),
     'wxyxz': (('cor', 'corT', 'cor', 'corT', 'corT'), 'WXYXZ', 2.0),
+    'dzz': (('zz0', 'cor', 'zz0'), 'WXY', 1.0),   # 이중 지그재그(대각 자리)
 }
 KIND = {
     'imp': ('imp',), 'impD': ('imp', 'diag'),
-    'cor': ('zz', 'flat', 'wxy', 'wxyxz'), 'corT': ('zz', 'flat', 'tri', 'wxy', 'wxyxz'),
+    'zz0': ('zz',), 'zzk': ('zz', 'dzz'), 'cor': ('zz', 'flat', 'wxy', 'wxyxz'), 'corT': ('zz', 'flat', 'tri', 'wxy', 'wxyxz'),
     'any': ('imp', 'diag', 'zz', 'flat', 'tri', 'wxy', 'wxyxz'),
 }
 MOTIVE = ('imp', 'diag')
@@ -303,7 +304,7 @@ def _rules0(pat, x, live):
         exp = all(a[i + 2] > a[i] for i in range(m - 2) if i + 2 != last)
         if m >= 3 and not (con or exp):
             return None
-    elif pat in ('wxy', 'wxyxz'):
+    elif pat in ('wxy', 'wxyxz', 'dzz'):
         for i in range(2, m + 1, 2):
             if not x[i] > x[0]:
                 return None                                   # X 가 W 시작을 넘음
@@ -400,7 +401,7 @@ class _Parser:
             if r is None and not ext and li < len(self.lv) - 1:
                 sc = self.leaf(s, e, d, live)                 # 끝내 못 나눔 = 하위 미분할(dup)
                 if sc is not None:
-                    need = 2 if kind in ('cor',) else 4       # 안 꼭지가 모자라면(일 종가로 안 보임) 가벼운 감점, 있는데 못 나누면 큰 감점
+                    need = 2 if kind in ('cor', 'zzk', 'zz0') else 4       # 안 꼭지가 모자라면(일 종가로 안 보임) 가벼운 감점, 있는데 못 나누면 큰 감점
                     pen = UNDIV_PEN if self._npiv(s, e) >= need else UNDIV_FEW
                     r = (sc - pen, {'li': li, 's': s, 'e': e, 'd': d, 'live': live, 'kids': [], 'long': 1})
             return r
@@ -629,6 +630,8 @@ def _label_seq(xs, up0):
                     sc -= 2
                 else:
                     sc += 1
+            if kk == 'B' and i >= 1 and abs(xs[i + 1] - xs[i]) > 1.618 * abs(xs[i] - xs[i - 1]):
+                sc -= 2                                       # B 가 A 의 161.8% 초과(플랫 상한·지그재그 A 시작 넘음)
             if kk == 'C' and i >= 2:
                 xx = [-v for v in xs[i - 2:i + 2]]
                 if _rules('zz', xx, False) is None and _rules('flat', xx, False) is None:
