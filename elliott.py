@@ -723,6 +723,7 @@ def weekly_state(src):
     sl = _seg_legs(H, L, pv, W_LEVELS[1][1], W_LEVELS[1][2])
     pv2 = sorted({(i, t) for i, t in sl} | {(i, t) for i, t in legs if 0 <= i < n})
     P = _Parser(H, L, W_LEVELS, 0, piv=pv2)   # 프라이머리 다리 경계만 꼭지로
+    P2 = None
     for j, ((a, ta), (b, tb)) in enumerate(zip(legs, legs[1:])):
         live = j == len(legs) - 2
         d = 1 if tb == 1 else -1
@@ -732,6 +733,14 @@ def weekly_state(src):
         for kd in (kind,):          # 종류 고정(충격 자리는 충격·대각만) — 못 세면 규칙 완화·미분할로
             if r is None:
                 r = P.wave(0, a, b, d, kd, live)
+        if r is None or r[1].get('long'):
+            # 프라이머리 다리 최적화(_seg_legs)가 긴 구간을 다리 하나로 뭉치면 안에 경계가 없어 사이클 파동을 못 나눔
+            # (휴림로봇 2026-01~11 사이클 II 10개월 = 하위 파동 전무, 12/17) → 그 구간만 주봉 꼭지 전부로 다시 셈
+            if P2 is None:
+                P2 = _Parser(H, L, W_LEVELS, 0, piv=sorted(set(pv) | {(i, t) for i, t in legs if 0 <= i < n}))
+            r2 = P2.wave(0, a, b, d, kind, live)
+            if r2 is not None and (r is None or not r2[1].get('long')):
+                r = r2
         node = r[1] if r else {'li': 0, 's': a, 'e': b, 'd': d, 'live': live, 'kids': [], 'long': 1}
         out = {}
         _rows(node, T, W_LEVELS, kk, out)
@@ -739,12 +748,19 @@ def weekly_state(src):
         # 프라이머리: 종류(일봉 다시 셀 때 씀) 붙여 저장
         prim = []
         _prim_nodes(node, kk, prim)
+        if not prim:
+            # 사이클 파동을 프라이머리로 끝내 못 나눔 → 프라이머리 행은 없이(virt) 일봉 인터미디에이트·마이너만 그 구간 안을 셈
+            # (안 그러면 그 기간 전체가 하위 파동 전무 — 12/17)
+            prim = [(kk, node, kind, None)]
+            virt = True
+        else:
+            virt = False
         for pk, pnode, kd, extk in prim:
             row = [T[pnode['e']][1 if pnode['d'] > 0 else 0], sym('프라이머리', pk), int(pnode['live']),
                    T[pnode['s']][0 if pnode['d'] > 0 else 1], int(pnode['d'] > 0), 1 if pnode.get('long') else 0]
             if extk:
                 row.append('-'.join(sym('프라이머리', k) for k in extk.split('|')))
-            st['prim'].append({'r': row, 'kind': kd})
+            st['prim'].append({'r': row, 'kind': kd, 'virt': 1} if virt else {'r': row, 'kind': kd})
     return st
 
 
@@ -811,8 +827,9 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
         T = [(t, t) for t in dates]
     prims = ws.get('prim', [])
     for p in prims:
-        r, kind = list(p['r']), p['kind']
-        res['프라이머리'].append(r)
+        r, kind, virt = list(p['r']), p['kind'], p.get('virt')
+        if not virt:                       # virt = 사이클을 못 나눈 자리: 프라이머리 행 없이 아래 등급만 셈
+            res['프라이머리'].append(r)
         if n < 30 or r[3] < dates[0]:
             continue
         s = near(r[3])
@@ -826,8 +843,9 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
             if rr is None:
                 rr = P.wave(0, s, e, d, kd, bool(r[2]))
         if rr is None:
-            r[5] = 1
-            res['프라이머리'][-1] = r
+            if not virt:
+                r[5] = 1
+                res['프라이머리'][-1] = r
             continue
         out = {}
         node = rr[1]
@@ -839,7 +857,7 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
                 for k2, ch in nd['kids']:
                     _rows(ch, T, D_LEVELS, k2, out)
         down(node)
-        if node.get('ext'):               # 일봉으로 본 연장 마디를 프라이머리 행으로(주봉 한 다리 → 연장 표기)
+        if node.get('ext') and not virt:  # 일봉으로 본 연장 마디를 프라이머리 행으로(주봉 한 다리 → 연장 표기)
             base = ((r[6] + '-') if len(r) > 6 else '') + r[1]
             pr = {}
             for k2, ch in node['kids']:
