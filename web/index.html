@@ -97,6 +97,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
   <button class="tab" data-v="C">C 산점도</button>
   <button class="tab" data-v="S">섹터</button>
   <button class="tab" data-v="W" title="관심종목 — 차트 위 ☆ 를 눌러 추가(이 기기에 저장)">관심</button>
+  <button class="tab" data-v="X" title="ADX+D — 상승 차트패턴 D 점의 ADX 수준·D 뒤 3일 부호 ADX 기울기로 고른 최근 진입 후보(전 종목 2년 검증 기준)">ADX+D</button>
   <button class="tab" data-v="O" title="오닐 주목 항목 — 한국장·미국장 / 지수·ETF·종목">오닐</button>
   <button class="tab" data-v="V">검증</button>
   <button class="tab" id="lockbtn" title="잠금(접속 코드 다시 입력)" onclick="lockNow()">🔒</button>
@@ -168,6 +169,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
   순위 = 섹터지수 부호ADX 순. 어제·1주·1달 = 1·5·20거래일 전 같은 기준의 순위와 지금까지 이동(▲ 올라옴 · ▼ 내려감 · 5계단 이상 굵게). 상태 표시이며 예측 아님.</div>
 </section>
 <section id="W" class="view"><div id="wbody" class="desc">불러오는 중…</div></section>
+<section id="X" class="view"><div id="xbody" class="desc">불러오는 중…</div></section>
 <section id="O" class="view"><div id="obody" class="desc">불러오는 중…</div></section>
 <section id="V" class="view"><div id="vbody" class="desc">검증 데이터를 불러오는 중…</div></section>
 <section id="S" class="view">
@@ -289,7 +291,7 @@ function showTab(v,push=true){
   if(push&&CUR&&new URLSearchParams(location.search).get('t')!==v)history.pushState({d:depth()+1},'',navUrl(CUR.id,v));
   document.querySelectorAll('header .tab').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id===v));
-  localStorage.setItem('tab',v);updBack();if(v==='C'&&window.onShowC)window.onShowC();if(v==='S')drawSector();if(v==='H')drawHome();if(v==='V')drawVal();if(v==='O')drawOneil();if(v==='W')drawWatch();}
+  localStorage.setItem('tab',v);updBack();if(v==='C'&&window.onShowC)window.onShowC();if(v==='S')drawSector();if(v==='H')drawHome();if(v==='V')drawVal();if(v==='O')drawOneil();if(v==='W')drawWatch();if(v==='X')drawAdxD();}
 document.querySelectorAll('header .tab[data-v]').forEach(b=>b.onclick=()=>showTab(b.dataset.v));
 
 // ---------- 검색 ----------
@@ -308,6 +310,43 @@ q.onkeydown=e=>{if(e.key==='ArrowDown'){act=Math.min(act+1,hits.length-1);render
 q.onblur=()=>setTimeout(()=>sg.style.display='none',150);
 function go(id){localStorage.setItem('last',id);const cur=localStorage.getItem('tab'),t=['B','C'].includes(cur)?cur:'A';
   sessionStorage.setItem('navd',String(depth()+1));location.href=navUrl(id,t);}  // 새 페이지에서 깊이를 이어받음
+
+// ---------- ADX+D(사용자 12/20): 상승 차트패턴 D 점 ADX 수준 + D 뒤 3일 부호 ADX 기울기 — 빌드 cpat.adx_d → 목록 adk ----------
+// adk = [등급, 패턴, D일, 진입일, D ADX, D 부호ADX, 3일 Δ부호ADX, 3일 ΔADX, 진입가, 진입 후 %, 진입 후 거래일]
+let XSORT=null;
+function drawAdxD(){const el=document.getElementById('xbody');if(!el)return;if(!U.length){el.textContent='불러오는 중…';return}
+  const mk=localStorage.getItem('xmk')||'KR',all=localStorage.getItem('xg')==='all';
+  const l0=U.filter(it=>it.adk&&it.id.startsWith(mk+':')&&(all||it.adk[0]==='최적'))
+    .sort((a,b)=>(a.adk[0]==='최적'?0:1)-(b.adk[0]==='최적'?0:1)||b.adk[3].localeCompare(a.adk[3])||Math.abs(a.adk[6]-7.5)-Math.abs(b.adk[6]-7.5));
+  const nO=U.filter(it=>it.adk&&it.id.startsWith(mk+':')&&it.adk[0]==='최적').length,nG=U.filter(it=>it.adk&&it.id.startsWith(mk+':')&&it.adk[0]==='양호').length;
+  const sv=v=>`<b style="color:${v>0?'#7fdca8':v<0?'#ff8a80':'#e8eaed'}">${v>0?'+':''}${v}</b>`;
+  const C={g:['등급',it=>`<b style="color:${it.adk[0]==='최적'?'#7fdca8':'#cfd8dc'}">${it.adk[0]}</b>`,it=>it.adk[0]==='최적'?0:1],
+    n:['종목',it=>`${it.n} <small class="muted">${it.id.split(':')[1].replace(/^(KR|US)\d+$/,'')}</small>`,it=>it.n],
+    s:['섹터',it=>it.s||'',it=>it.s||null],k:['패턴',it=>it.adk[1],it=>it.adk[1]],
+    d:['D',it=>it.adk[2].slice(5),it=>it.adk[2]],e:['진입(D+3)',it=>it.adk[3].slice(5),it=>it.adk[3]],
+    el:['경과',it=>it.adk[10]+'일',it=>it.adk[10]],
+    a0:['D ADX',it=>it.adk[4],it=>it.adk[4]],s0:['D 부호ADX',it=>sv(it.adk[5]),it=>it.adk[5]],
+    ds:['3일 Δ부호',it=>sv(it.adk[6]),it=>it.adk[6]],da:['3일 ΔADX',it=>sv(it.adk[7]),it=>it.adk[7]],
+    r:['진입 후',it=>pc(it.adk[9]),it=>it.adk[9]],c:['종가',it=>fmtP(it.c),it=>it.c],ch:['등락',it=>pc(it.ch),it=>it.ch],
+    rg:['국면',it=>rgBadge(it.rg),it=>ssK.rg(it.rg)],
+    rs:['RS',it=>it.rs?`<b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b>`:'-',it=>it.rs||null],
+    wv:['파동(큰 → 작은 등급)',wvNice,ssK.wv]};
+  const ASC={g:1,n:1,s:1,k:1,el:1,a0:1,rg:1,wv:1};let l=l0;
+  if(XSORT){const [k,d]=XSORT,f=C[k][2];l=[...l0].sort((a,b)=>{const x=f(a),y=f(b);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})}
+  const ks=Object.keys(C);
+  el.innerHTML=`<div class="osw"><button class="tab ${mk==='KR'?'on':''}" data-xm="KR">한국장</button><button class="tab ${mk==='US'?'on':''}" data-xm="US">미국장</button>
+    <button class="tab ${all?'':'on'}" data-xg="opt">최적만 (${nO})</button><button class="tab ${all?'on':''}" data-xg="all">최적 + 양호 (${nO+nG})</button></div>
+    <div style="margin:6px 0"><small class="muted">상승 차트패턴(ABCD·하모닉·사이퍼·쓰리드라이브·헤드앤숄더·삼각형)의 D 점 이후 최근 10거래일 안에 진입 조건이 된 종목 · 진입 = D+3 종가(신호가 늦으면 신호일)<br>
+    <b style="color:#7fdca8">최적</b> = D 날 ADX 20 미만 + D→D+3 부호 ADX +5~10 (2년 전 종목 검증: 20일 시장 대비 +1.27%p, 앞 +0.61 / 뒤 +1.60, 1,607건) ·
+    <b style="color:#cfd8dc">양호</b> = D 날 부호 ADX −20~0 + 기울기 0~10 (앞·뒤 모두 +) ·
+    빼는 조건 = D 날 ADX 25↑ · D 날 부호 ADX +20↑ · D 뒤 3일 ADX +3↑ (−1~−4%p)<br>
+    주의: 평균 초과는 소수 큰 상승이 끌어올린 것 — 상승 비율(약 48%)은 평소와 비슷. 투자 권유 아님</small></div>
+    ${l.length?`<div class="otw"><table><thead><tr>${ks.map(k=>`<th class="xsort" data-k="${k}" style="cursor:pointer;white-space:nowrap${k==='wv'?';text-align:left':''}">${C[k][0]}${XSORT&&XSORT[0]===k?(XSORT[1]>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead>
+    <tbody>${l.map(it=>`<tr data-id="${it.id}" style="cursor:pointer">${ks.map(k=>`<td${k==='wv'?' style="text-align:left"':''}>${C[k][1](it)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<div class="muted">해당 종목이 없습니다.</div>'}`;
+  el.querySelectorAll('[data-xm]').forEach(b=>b.onclick=()=>{localStorage.setItem('xmk',b.dataset.xm);drawAdxD()});
+  el.querySelectorAll('[data-xg]').forEach(b=>b.onclick=()=>{localStorage.setItem('xg',b.dataset.xg);drawAdxD()});
+  el.querySelectorAll('th.xsort').forEach(h=>h.onclick=()=>{const k=h.dataset.k,a=ASC[k]?1:-1;XSORT=!XSORT||XSORT[0]!==k?[k,a]:XSORT[1]===a?[k,-a]:null;drawAdxD()});
+  el.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>go(tr.dataset.id))}
 
 // ---------- 관심종목(사용자 12/15): 차트 위 ☆ = 넣기·빼기, '관심' 탭 = 목록(이 기기 localStorage 'watch', 넣은 순) ----------
 const wList=()=>{try{return JSON.parse(localStorage.getItem('watch')||'[]')}catch(e){return[]}};

@@ -1100,6 +1100,10 @@ def main():
                         CPT.append([it['id'], cpk_[0], cpk_[2]])   # 오늘 새 패턴 → 엘리엇 비교별 성과 기록
                 if mk in ('KR', 'US') and it['m'] != 'ETF':
                     r['sigs'] = sorted(r['sigs'] + [(p_['i'], cpat.sig_key(p_)) for p_ in cps])
+                    if r:
+                        adk_ = cpat.adx_d(b, cps, r)
+                        if adk_:
+                            it['adk'] = adk_                 # ADX+D 탭: [등급, 패턴, D일, 진입일, D ADX, D 부호ADX, 3일 Δ부호, 3일 ΔADX, 진입가, 진입 후 %, 경과일]
             except Exception as e:
                 log('차트 패턴 실패', it['id'], e)
         if mk == 'IX' and code in MS and MS[code]:

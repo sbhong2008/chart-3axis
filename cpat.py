@@ -339,3 +339,40 @@ def hist_stats(H, closes, tix):
                   'f20': round(sum(a['f20']) / len(a['f20']) * 100, 2) if a['f20'] else None,
                   'h20': round(sum(1 for x in a['f20'] if x > 0) / len(a['f20']) * 100, 1) if a['f20'] else None}
     return out
+
+
+def adx_d(bars, pats, r, recent=10):
+    """ADX+D 탭(사용자 12/20): 상승 패턴 D 날 ADX 수준 + D 뒤 3일 부호 ADX 기울기 → 최근 진입 후보.
+    전 종목 2년 검증(3,568종목·상승 패턴 16,560건, 진입 = max(신호일, D+3) 종가, 20일 시장 대비 초과):
+      최적 = D 날 ADX < 20 · D→D+3 부호 ADX +5~10 (+1.27, 앞 +0.61 / 뒤 +1.60, n 1,607)
+      양호 = D 날 부호 ADX −20~0 · 기울기 0~10 (+0.44~+1.60, 앞·뒤 모두 +)
+      피함 = D 날 ADX ≥ 25 · D 날 부호 ADX ≥ 20 · D 뒤 3일 ADX +3↑ (−1 ~ −4) → 목록에서 뺌
+    진입일이 최근 recent 거래일 안인 것만, 종목당 하나(최적 우선·최근 진입).
+    → [등급, 패턴키, D일, 진입일, D ADX, D 부호ADX, 3일 Δ부호ADX, 3일 ΔADX, 진입가, 진입 후 %, 진입 후 거래일]"""
+    A, sg, n = r['adx'], r['sgn'], len(bars)
+    C = [b['close'] for b in bars]
+    best = None
+    for p in pats:
+        if not p['up']:
+            continue
+        d = p['pts'][-1][0]
+        if d + 3 >= n or A[d] is None or A[d + 3] is None:
+            continue
+        e = max(p['i'], d + 3)
+        if e < n - recent or e >= n:
+            continue
+        a0, s0 = A[d], sg(d)
+        ds, da = sg(d + 3) - s0, A[d + 3] - A[d]
+        if a0 >= 25 or s0 >= 20 or da >= 3:
+            continue
+        if a0 < 20 and 5 <= ds < 10:
+            g = '최적'
+        elif -20 <= s0 < 0 and 0 <= ds < 10:
+            g = '양호'
+        else:
+            continue
+        key = (g == '최적', e)
+        if best is None or key > best[0]:
+            best = (key, [g, sig_key(p), bars[d]['time'], bars[e]['time'], round(a0, 1), round(s0, 1), round(ds, 1), round(da, 1),
+                          C[e], round((C[-1] / C[e] - 1) * 100, 1) if C[e] else None, n - 1 - e])
+    return best[1] if best else None
