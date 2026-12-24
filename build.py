@@ -405,7 +405,7 @@ ITEM = {}                     # id → 종목 항목(대장주 고르기용)
 LEAD = defaultdict(list)      # (시장, 섹터) → [(점수, id)] 상위 EWH_LEAD
 import hashlib, threading
 _LK = threading.Lock()
-# 사용자 파동 고정점(12/1): 저장소 ew_pins.json = {종목 id: [[등급, 날짜, 표기, 고점끝 1/저점끝 0], ...]} — 화면 '파동 옮기기'가 커밋,
+# 사용자 파동 고정점(12/1): 저장소 ew_pins.json = {종목 id: [[등급, 날짜, 표기, 고점끝 1/저점끝 0, 만든 날(12/20)], ...]} — 화면 '파동 옮기기'가 커밋,
 # 그 날짜를 그 등급 파동 끝으로 강제하고 뒤는 같은 규칙으로 다시 셈(elliott.analyze pins). 지수·종목만(섹터지수 id 는 빌드마다 바뀜)
 PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ew_pins.json')
 try:
@@ -441,7 +441,8 @@ def ewh_one(args):
         try:
             if b:
                 d0 = (dt.date.fromisoformat(bb[-1]['time']) - dt.timedelta(days=730)).isoformat()
-                pz = [x for x in PINS.get(k, []) if x[1] < bb[-1]['time']] or None   # 그날 이전 고정점만
+                # 그날 이전에 '만든' 고정점만(5번째 = 만든 날, 12/20 — 파동 끝 날짜 기준이면 나중에 찍은 고정점이 과거 시점에 섞임)
+                pz = [x for x in PINS.get(k, []) if x[1] < bb[-1]['time'] and len(x) > 4 and x[4] <= bb[-1]['time']] or None
                 ew = elliott.analyze([x for x in bb if x['time'] >= d0], bb, pins=pz)
             else:
                 ew = elliott.analyze(bb)

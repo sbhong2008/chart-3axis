@@ -162,6 +162,8 @@ def check(lv_rows, t, c):
                         flag('3파 최단', sub, U['s'], U['e'], f"{U['lab']} 안 3파가 1·3·5 중 가장 짧음")
                     if (kl[3][1] - p1) * sg <= 0:
                         flag('4파가 1파 영역', sub, kids[3]['s'], kids[3]['e'], f"{U['lab']} 안 4파가 1파 끝을 넘음")
+                    if not kids[4]['live'] and (kl[4][1] - kl[2][1]) * sg <= 0:
+                        flag('5파 미달', sub, kids[4]['s'], kids[4]['e'], f"{U['lab']} 안 5파가 3파 끝을 못 넘음")   # 엔진은 규칙 완화 해석에서만 허용(12/20)
                 if len(kids) >= 4 and ks[:4] == '1234':
                     cr = min(abs(kl[i][1] - kl[i][0]) for i in (1, 3) if i < len(kl) and not kids[i]['live'])
                     for i in (0, 2, 4):
@@ -176,7 +178,9 @@ def check(lv_rows, t, c):
                 sg = 1 if kids[0]['up'] else -1
                 a = kl[0][1] - kl[0][0]
                 b = kl[1][1] - kl[1][0]
-                if (kl[2][1] - kl[0][1]) * sg <= 0:
+                # 플랫(B = A 의 90~161.8%)은 엔진처럼 C 가 A 끝에서 A 길이의 10% 안이면 통과, 지그재그는 A 끝을 넘어야 함(12/20 엔진과 맞춤)
+                tol = 0.1 * abs(a) if 0.9 * abs(a) <= abs(b) <= 1.618 * abs(a) else 0.0
+                if (kl[2][1] - kl[0][1]) * sg <= -tol:
                     flag('C 절단', sub, U['s'], U['e'], f"{U['lab']} 안 C 가 A 끝을 못 넘음")
                 if abs(b) > 1.618 * abs(a):
                     flag('B 과대', sub, U['s'], U['e'], f"{U['lab']} 안 B/A {abs(b) / abs(a):.2f}")

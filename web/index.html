@@ -573,7 +573,53 @@ async function drawVal(){const el=document.getElementById('vbody');
     ${['KR','US'].map(mk=>`<div class="grp">${mk==='KR'?'국내':'미국'} — 신호별</div>${tbl(mk,'sig',['★3↑','2↑','투매','매집','꺾임','분산','경고','처닝','대분산','분산일5','과열','공매↑','바닥돌파','50일↓','반등실패','최후고점',...CPK])}${cpxTbl(mk)}<div class="grp">${mk==='KR'?'국내':'미국'} — 국면별</div>${tbl(mk,'rg',['강세','횡보','약세'])}`).join('')}`;}
 
 // ---------- 차트 (선택 종목) ----------
-function render(bars,ew,J){drawDegSel();
+// 화면을 열 때마다 연 종목만 다시 맞춤(사용자 12/25): 모든 등급에서 상승 = 1~5, 하락 = A~C, 최고 종가 = 5, 그 뒤 최저 종가 = C. 3파 최단·2파 침범 등 기본 원칙은 그대로
+function anchorEW(lv,T,C){
+  const G=['사이클','프라이머리','인터미디에이트','마이너'],SY={'사이클':['I','II','III','IV','V','A','B','C'],'프라이머리':['①','②','③','④','⑤','Ⓐ','Ⓑ','Ⓒ'],'인터미디에이트':['(1)','(2)','(3)','(4)','(5)','(A)','(B)','(C)'],'마이너':['1','2','3','4','5','A','B','C']};
+  const ix=new Map(T.map((t,i)=>[t,i])),N=T.length,K='12345ABC',sy=(g,k)=>SY[g][K.indexOf(k)];
+  const ks=(g,r)=>[...(r[6]?String(r[6]).split('-'):[]),r[1]].map(x=>K[SY[g].indexOf(x)]||'?'),all=(g,r,k)=>ks(g,r).every(x=>x===k);
+  const row=(g,k,a,b,live)=>[T[b],sy(g,k),live?1:0,T[a],'135B'.includes(k)?1:0,0];
+  // 하락 a→b 를 A·B·C 로: 사이의 가장 큰 반등 = B(끝이 최저라 C 는 항상 A 보다 낮음)
+  const abc=(a,b)=>{let lo=a+1,best=0,p=null;for(let i=a+1;i<b&&C[i]>C[b];i++){if(C[i]<=C[lo])lo=i;else{const q=C[i]/C[lo]-1;if(q>best&&C[i]<C[a]&&C[lo]>C[b]){best=q;p=[lo,i]}}}return p};
+  // 상승 a→b 를 1~5 로: 2 > 시작, 3 > 1, 5 > 3, 3파는 비율·가격 차 모두 가장 짧지 않음, 4 > 1 고점 우선(없으면 쐐기)
+  const five=(a,b)=>{let pv=[];for(let i=a+1;i<b;i++){const u=C[i]>C[i-1]&&C[i]>=C[i+1],d=C[i]<C[i-1]&&C[i]<=C[i+1];if(u||d)pv.push([i,u?1:-1])}
+    pv=pv.filter(p=>C[p[0]]>C[a]&&C[p[0]]<C[b]);const L=x=>Math.log(C[x]);
+    for(;pv.length>26;){let m=1e9,k=-1;for(let i=0;i+1<pv.length;i++){const q=Math.abs(L(pv[i][0])-L(pv[i+1][0]));if(q<m){m=q;k=i}}pv.splice(k,2)}
+    let best=null;const n=pv.length;for(let i=0;i<n;i++){if(pv[i][1]<0)continue;const p1=pv[i][0];for(let j=i+1;j<n;j++){if(pv[j][1]>0||C[pv[j][0]]>=C[p1])continue;const p2=pv[j][0];
+      for(let k=j+1;k<n;k++){const p3=pv[k][0];if(pv[k][1]<0||C[p3]<=C[p1])continue;for(let m=k+1;m<n;m++){const p4=pv[m][0];if(pv[m][1]>0||C[p4]>=C[p3]||C[p4]<=C[p2])continue;
+        const q=f=>{const x=f(p1)-f(a),y=f(p3)-f(p2),z=f(b)-f(p4);return y>=Math.min(x,z)&&!(y<x&&y<z)};if(!q(L)||!q(x=>C[x]))continue;
+        const X=[a,p1,p2,p3,p4,b];let ok=1;for(let s=0;s<5&&ok;s++)for(let t=X[s];t<=X[s+1];t++){const lo=Math.min(C[X[s]],C[X[s+1]]),hi=Math.max(C[X[s]],C[X[s+1]]);if(C[t]<lo||C[t]>hi){ok=0;break}}if(!ok)continue;
+        const v=(L(p1)-L(p2))+(L(p3)-L(p4))+(C[p4]>C[p1]?10:0);if(!best||v>best[0])best=[v,X]}}}}return best&&best[1]};
+  const down=(g,a,b,live)=>{const p=abc(a,b);return p?[row(g,'A',a,p[0]),row(g,'B',p[0],p[1]),row(g,'C',p[1],b,live)]:[row(g,'C',a,b,live)]};
+  const rise=(g,a,b,live)=>{const x=five(a,b);return x?x.slice(1).map((e,i)=>row(g,K[i],x[i],e,live&&i===4)):[row(g,'5',a,b,live)]};
+  const srt=R=>R.sort((a,b)=>a[3]<b[3]?-1:a[3]>b[3]?1:a[0]<b[0]?-1:a[0]>b[0]?1:0),out=[];if(N<3)return lv;
+  let hi=0;for(let i=0;i<N;i++)if(C[i]>=C[hi])hi=i;let lo=hi;for(let i=hi;i<N;i++)if(C[i]<=C[lo])lo=i;
+  let up=null;for(const g of G){let R=((lv.find(x=>x[0]===g)||[])[1]||[]).map(r=>r.slice());if(!R.length&&!up)continue;srt(R);R.forEach((r,i)=>{r.o=!i||R[i-1][0]!==r[3]});
+    if(up)for(const P of up){const a=ix.get(P[3]),b=ix.get(P[0]);if(a==null||b==null||b<=a)continue;   // 위 등급 파동 안이 비었을 때만 채움(이미 센 하위 파동은 그대로)
+      if(R.some(r=>r[0]===P[0]&&!!r[4]===!!P[4]&&all(g,r,P[4]?'5':'C')))continue;const cv=R.filter(r=>r[3]<P[0]&&r[0]>P[3]);if(cv.length)continue;
+      R=R.filter(r=>!(r[3]<P[0]&&r[0]>P[3]));const z=(P[4]?rise:down)(g,a,b,P[2]);if(z.length===1)z[0][5]=2;R.push(...z)}
+    srt(R);const th=T[hi],tl=T[lo];
+    if(hi>0&&!R.some(r=>r[0]===th&&r[4]&&all(g,r,'5'))){                      // 최고점 = 5: 마지막 C(없으면 최저 종가)부터 1~5 로 다시
+      let s=null;for(const r of R)if(!r[4]&&r[0]<th&&all(g,r,'C')&&ix.has(r[0]))s=ix.get(r[0]);
+      let m=s??0;for(let i=m;i<hi;i++)if(C[i]<=C[m])m=i;const ts=T[m];R=R.filter(r=>r[0]<=ts||r[3]>=th);const pr=R.findLast?R.findLast(r=>r[0]===ts&&!r[4]):null;if(pr&&!all(g,pr,'C')){pr[1]=sy(g,'C');pr.length=6;pr[5]=0;pr.z=1}R.push(...rise(g,m,hi,hi===N-1));srt(R)}
+    if(lo>hi&&!(R.some(r=>r[0]===tl&&!r[4]&&all(g,r,'C'))&&R.some(r=>r[3]===th&&ks(g,r).every(q=>q==='A')))){                    // 그 뒤 최저점 = C, 이어진 반등 = 1, 되밀림 = 2
+      const af=R.filter(r=>r[3]>=tl),keep=af.length&&af[0][3]===tl&&ks(g,af[0])[0]==='1',had=af.length||R.some(r=>r[3]<tl&&r[0]>tl);R=R.filter(r=>r[0]<=th);R.push(...down(g,hi,lo,lo===N-1||!had));
+      if(keep)R.push(...af);else if(had&&lo<N-1){let h=lo;for(let i=lo;i<N;i++)if(C[i]>=C[h])h=i;if(h>lo){const dn=af.some(r=>!r[4])&&h<N-1;R.push(row(g,'1',lo,h,!dn));if(dn){let q=h;for(let i=h;i<N;i++)if(C[i]<=C[q])q=i;R.push(row(g,'2',h,q,1))}}}srt(R)}
+    for(const r of R)if(r[5]===2&&((r[0]===th&&r[4])||(r[0]===tl&&!r[4])))r[5]=0;
+    const must=r=>(r[0]===th&&r[4])||(r[0]===tl&&!r[4])||r.z,NX={1:'2',2:'3',3:'4',4:'5',5:'A',A:'B',B:'C',C:'1'};   // 순서가 안 맞는 글자는 붙이지 않음(선은 그대로) — 최고점 5·최저점 C 는 항상 남김
+    const okj=(x,y)=>{const a=ks(g,x),b=ks(g,y);let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;return i<a.length&&i<b.length&&NX[a[i]]===b[i]&&a.slice(i+1).every(q=>'5C'.includes(q))&&b.slice(i+1).every(q=>'1A'.includes(q))};
+    for(let w=0;w<3;w++){for(let i=0;i<R.length;i++){const y=R[i],p=R[i-1];if(y[5]!==2&&!y.o&&!must(y)&&!ks(g,y).every(q=>'1A'.includes(q))&&!(p&&p[0]===y[3]&&p[5]!==2))y[5]=2}   // 앞이 지워진 나머지 글자도 붙이지 않음
+    for(let i=1;i<R.length;i++){const x=R[i-1],y=R[i];if(x[5]===2||y[5]===2||x[0]!==y[3]||okj(x,y))continue;
+      const st='1A'.includes(ks(g,y)[0])&&ks(g,y).every(q=>'1A'.includes(q));
+      if(st||must(y)){for(let j=i-1;j>=0&&!must(R[j]);j--){const f=ks(g,R[j]).every(q=>'1A'.includes(q));if(R[j][5]===2)break;R[j][5]=2;if(f||j&&R[j-1][0]!==R[j][3])break}}
+      else for(let j=i;j<R.length;j++){const f=ks(g,R[j]).every(q=>'1A'.includes(q));if(must(R[j])||j>i&&(f||R[j][3]!==R[j-1][0]))break;R[j][5]=2}}}
+    out.push([g,R]);up=R}
+  return out}
+// 차트를 열 때(그리고 시점 슬라이더·파동 옮기기 미리보기 때) 그 종목만 다시 맞춤
+const reEW=(e,bars,cut)=>{if(!e?.lv?.length)return e;const B=cut?bars.filter(b=>b.time<=cut):bars,lv=anchorEW(e.lv,B.map(b=>b.time),B.map(b=>b.close));
+  return {...e,lv,end:undefined,cand:undefined,w4:undefined,cur:lv.filter(([,R])=>R.length&&R[R.length-1][2]).map(([g,R])=>{const r=R[R.length-1];return [g,(r[6]?r[6]+'-':'')+r[1],r[3]]})}};
+const WVH=([d,l,st])=>{const p=String(l).split('-'),lab=p.pop();return `<b style="color:${LABC};border-bottom:2px solid ${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${fmtW(d,lab,p.join('-'))}</b>`};
+function render(bars,ew,J){ew=reEW(ew,bars);{const h=document.getElementById('wvH');if(h&&ew?.cur?.length)h.innerHTML='파동 '+ew.cur.map(WVH).join(' ')}drawDegSel();
 const N=bars.length,C=bars.map(b=>b.close);
 // ---------- 지표 ----------
 const mid=[],up=[],lo=[],bw=[],sq=[];
@@ -827,22 +873,29 @@ function dupParent(deg,e,st){let r=null;for(let k=DEGO.indexOf(deg)-1;k>=0;k--){
   const P=L&&L[1].find(x=>x[3]===st&&(x[0]===e||(x[2]&&e===x[0])));if(P&&P[5]!==2)r=[DEGO[k],P[1]];else if(r)break}return r}
 // 켠 등급 중 이 종목에 있는 것: 한 등급만 = 그 등급에 해당하는 것 모두(연장 표기 포함 — 안 쪼개진 파동은 위 등급 글자, 12/7 '5 → 4' 순서 오류로 되돌림), 여러 등급 = 가장 큰 등급 중심(아래 등급 연장 표기 숨김·선 가늘고 흐리게, 사용자 12/7)
 const degShown=()=>{const on=degOn();return DEGO.filter(d=>on.has(d)&&(ew?.lv||[]).some(x=>x[0]===d&&x[1].length))};
+// 하위로 안 나뉜 파동의 빈 구간 = 가장 가까운 위 등급 파동으로 채움(선이 고점·저점을 건너뛰지 않게, 사용자 12/24) → [...행, 연장, 위 등급]
+function fillRows(deg,legs){const out=legs.slice();for(let k=DEGO.indexOf(deg)-1;k>=0;k--){const L=(ew?.lv||[]).find(x=>x[0]===DEGO[k]);if(!L)continue;
+  for(const P of L[1]){const cv=out.filter(r=>r[3]<P[0]&&r[0]>P[3]);
+      if(!cv.length)out.push([P[0],P[1],P[2],P[3],P[4],2]);
+      else if(!P[2]&&!out.some(r=>r[0]===P[0])){const b=cv.filter(r=>r[0]<P[0]).map(r=>r[0]).sort().pop()||P[3];out.push([P[0],P[1],P[2],b,P[4],2])}}}   // 위 등급 파동의 끝(고점 5·저점 C)에 하위 끝이 없으면 위 등급 글자로
+  return out.sort((a,b)=>a[3]<b[3]?-1:a[3]>b[3]?1:a[0]<b[0]?-1:1)}
+// 제1원칙(사용자 12/24): 연장 안 마지막(상승 5·하락 C)은 그 연장 파동 자체의 끝 → 속한 파동 글자를 정규 글자로
+const topLab=(lab,xg,up)=>{const c=[...(xg?String(xg).split('-'):[]),lab],T=x=>'5C'.includes(ukey(x));while(c.length>1&&T(c[c.length-1]))c.pop();return [c.pop(),c.join('-')]};
+const DEG_FIVE={'사이클':'V','프라이머리':'⑤','인터미디에이트':'(5)','마이너':'5'};
+const W4=g=>(ew?.w4||[]).find(x=>x[0]===g);   // 마지막 파동을 앞 세 파동과 함께 비교한 판정(사용자 12/24)
 function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShown(),solo=shown.length===1,top=shown[0],on2=new Set(shown.slice(0,2));   // 켠 등급 중 긴 파동부터 2개만 표시(사용자 12/13)
-  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e)),ext:text===cur_l?cur_x:0})};let cur_e='',cur_l='',cur_x=0;   // ext = 연장 깊이(0 = 정규 파동)   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
-  for(const [deg,legs] of (ew?.lv||[])){if(!on2.has(deg))continue;let prev=null;
-    for(const [e,lab0,live,st,up,dup,xg] of legs){cur_e=e;const lx=xg?`${xg}-${lab0}`:lab0,lab=fmtW(deg,lab0,xg);cur_l=lab;cur_x=xg?String(xg).split('-').length:0;   // 연장 표기(일봉 C-A·주봉 Ⓐ-(A)) = 글자 전체를 작고 흐리게, 연장 안 마지막 파동(5·C·E) = 속한 파동 글자 그대로(5-5 → 5)(\u0002~\u0003 = 표시 구간)
-      // dup 2 = 원칙대로 라벨을 붙일 수 없는 하위 → 틀린 글자 대신 생략
-      // dup 1 = 하위로 안 쪼개진 파동(위 등급과 같은 구간) → 하위 글자로 쓰면 '5 → 4 → 5'처럼 순서가 틀려 보여 하위 글자는 생략,
-      //   대신 그 위 등급이 꺼져 있으면 위 등급 글자·색으로 그림(예: 마이너 5 뒤 (4)·(5) → 마이너 A·B·C) — 이름 없는 구간이 생기지 않게
-      if(dup===1){const pd=dupParent(deg,e,st);
-        if(pd&&!on.has(pd[0])&&!drawn.has(pd[0]+e+st)){drawn.add(pd[0]+e+st);
-          if(live){const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',pd[0],pd[1]);prev=null;continue}
-          const t=e>=firstT?snapT(e):null;prev=null;if(t){add(t,up?'aboveBar':'belowBar',pd[0],pd[1],{deg:pd[0],e,lab:pd[1],up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}continue}
-        prev=null;continue}
-      if(dup){prev=null;continue}
-      if(live){const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',deg,lab);prev=null;continue}   // 진행 중 파동도 끝점(지금)에 그 파동 글자만(사용자 12/6: 화살표 표기 없음)
-      const t=e>=firstT?snapT(e):null;prev=null;
-      if(t){add(t,up?'aboveBar':'belowBar',deg,lab,{deg,e,lab:lx,up});const r=g.get(t+'|'+(up?'aboveBar':'belowBar')).rows;prev=r[r.length-1]}}}
+  const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});if(g.get(k).rows.some(r=>r.text===text))return;g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e)),ext:text===cur_l?cur_x:0})};let cur_e='',cur_l='',cur_x=0;   // ext = 연장 깊이(0 = 정규 파동)   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
+  const FIVE=new Set();for(const [q0,L] of (ew?.lv||[]))for(const r of L)if(r[4]&&!r[2]&&ukey(topLab(r[1],r[6],1)[0])==='5')FIVE.add(q0+'|'+r[0]);
+  for(const [deg,legs] of (ew?.lv||[])){if(!on2.has(deg))continue;
+    for(const [e,lab0,live,st,up,dup,xg0,pd] of fillRows(deg,legs)){if(dup===2)continue;
+      if(pd&&(on2.has(pd)||drawn.has(pd+e)))continue;if(pd)drawn.add(pd+e);   // 위 등급이 켜져 있으면 그 글자는 이미 그려짐
+      const dg=pd||deg;let [lb,xg]=live?[lab0,xg0||'']:topLab(lab0,xg0,up);if(xg&&ukey(lb)==='A'&&FIVE.has(dg+'|'+st))xg='';const lab=fmtW(dg,lb,xg);cur_e=e;cur_l=lab;cur_x=xg?xg.split('-').length:0;
+      const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',dg,lab,live?undefined:{deg:dg,e,lab:xg0?`${xg0}-${lab0}`:lab0,up})}}
+  // 추세의 극점인데 그 등급의 끝(5·C)이 비어 있으면 채움(ew.end)
+  for(const [dg,e,lab,up] of (ew?.end||[]))if(on2.has(dg)&&e>=firstT){const t=snapT(e),pos=up?'aboveBar':'belowBar';if(t&&!(g.get(t+'|'+pos)?.rows||[]).some(r=>r.deg===dg)){cur_e=e;cur_l='';add(t,pos,dg,fmtW(dg,lab))}}
+  // 최고점은 무조건 5(사용자 12/24): 자료 시작 부근 최고점처럼 그 앞을 셀 수 없어도 하락 A 가 시작되는 창 안 최고 종가에 5
+  {let hb=bars[0];for(const b of bars)if(b.close>=hb.close)hb=b;const L=(ew?.lv||[]),t=hb.time;
+    if(shown.length&&!L.some(([,r])=>r.some(x=>x[4]&&x[0]===t))){const q=L.find(([,r])=>r.some(x=>!x[4]&&x[3]===t));if(q){cur_e=t;cur_l='';add(t,'aboveBar',q[0],fmtW(q[0],DEG_FIVE[q[0]]))}}}
   return [...g.values()]}
 const CIRC=/([\u2460-\u2473\u24B6-\u24E9])/g;
 // 원 문자는 글꼴 안 글자가 작아 안 보임(사용자 12/11) → 원은 테두리로 그리고 안 글자는 보통 굵은 글자로
@@ -877,7 +930,7 @@ function waveOverlay(ch,ser,id){const host=document.getElementById(id);host.styl
     const allD=Object.keys(dcnt).sort((x,y)=>DEGO.indexOf(x)-DEGO.indexOf(y)),dense=new Set(),part=new Set();let lowCut=null,shownD=[];
     for(const d of allD){const f=sfx(d,shownD.length?lowCut:null);if(!f){dense.add(d);continue}
       if(f.cut){dcut[d]=f.cut;part.add(d)}
-      if(!shownD.length){shownD.push(d);const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)).map(g=>g.time))].sort();if(tt.length>=3)lowCut=tt[tt.length-3];if(f.cut&&(!lowCut||f.cut>lowCut))lowCut=f.cut;continue}
+      if(!shownD.length){shownD.push(d);const tt=[...new Set(WG.filter(g=>g.rows.some(r=>r.deg===d)).map(g=>g.time))].sort();if(tt.length>=3)lowCut=tt[tt.length-3];if(f.cut&&(!lowCut||f.cut>lowCut))lowCut=f.cut;if(lowCut){let hb=bars[0];for(const b of bars)if(b.close>=hb.close)hb=b;const u=d==='사이클'?null:hb.time;lowCut=u&&u<lowCut?u:d==='사이클'?null:lowCut}continue}   // 최고점 5 는 모든 등급에서 항상 보임(사용자 12/25)
       shownD.push(d)}
     if(ser===csA){const lg=document.createElement('div');lg.style.cssText='position:absolute;left:6px;bottom:20px;font:800 11px system-ui;background:rgba(10,12,16,.75);padding:1px 5px;border-radius:3px;white-space:nowrap';   // 등급 이니셜 범례(사용자 12/13)
       lg.innerHTML=[['C','사이클'],['P','프라이머리'],['I','인터미디에이트'],['M','마이너']].map(([k,d])=>`<span style="color:${d==='사이클'?'#fff':DEGC[d]}">${k}</span><span style="color:#9aa4b2;font-weight:500"> ${d}</span>`).join(' · ');lay.appendChild(lg)}
@@ -1054,7 +1107,7 @@ let ewLines=[],ewPL=[];
 function waveLines(){ewLines.forEach(x=>chA.removeSeries(x));ewLines=[];ewPL.forEach(x=>csA.removePriceLine(x));ewPL=[];if(ewOpt('ewLineOff'))return;const on=degOn(),shown=degShown().slice(0,2),top=shown[0],on2=new Set(shown);   // 긴 파동부터 2개 등급만(사용자 12/13)
   for(const [deg,legs] of (ew?.lv||[])){if(!on2.has(deg))continue;const pts=new Map();
     const put=(t,up,pv)=>{if(!t||t<firstT)return;const tt=snapT(t);if(!tt)return;const b=bars[dayIdx.get(tt)];pts.set(tt,{v:b.close,pv})};   // 꼭지 = 일 종가(엔진과 같음)
-    legs.forEach(([e,lab,live,st,up],k)=>{if(k===0)put(st,!up,false);put(e,!!up,PROV.has(deg+'|'+e))});   // 시작점(첫 파동) + 각 파동 끝점(진행 중이면 지금까지의 극점), pv = 그 점에서 끝나는 구간이 잠정
+    fillRows(deg,legs).forEach(([e,lab,live,st,up],k)=>{if(k===0)put(st,!up,false);put(e,!!up,PROV.has(deg+'|'+e))});   // 시작점(첫 파동) + 각 파동 끝점(진행 중이면 지금까지의 극점), pv = 그 점에서 끝나는 구간이 잠정
     const data=[...pts].sort((a,b)=>a[0]<b[0]?-1:1).map(([time,o])=>({time,value:o.v,pv:o.pv}));if(data.length<2)continue;
     const big=DEG_BIG.includes(deg);
     const sub=shown.length>1&&deg!==top;   // 여러 등급: 아래 등급 선은 가늘고 흐리게
@@ -1094,11 +1147,11 @@ window.__ewhFill=()=>{const slot=document.getElementById('ewhSlot');if(!slot||!E
   const lab=()=>ewhI>=EWH.length?'오늘':EWH[ewhI].d;
   slot.innerHTML=`<span class="tab" style="display:inline-flex;align-items:center;gap:6px" title="그날까지의 자료만으로 센 파동(지수·섹터지수·대장주 = 최근 1년 5거래일 간격 다시 세기 + 매일 기록, 그 밖 종목 = 매일 기록이 쌓인 날부터). 규칙이 바뀌면 기록은 새로 쌓임. 맨 오른쪽 = 오늘">파동 시점 <input id="ewhR" type="range" min="0" max="${EWH.length}" value="${ewhI}" style="width:160px"> <b id="ewhD">${lab()}</b></span>`;
   document.getElementById('ewhR').oninput=e=>{ewhI=+e.target.value;
-    ew=ewhI>=EWH.length?EW0:{lv:EWH[ewhI].lv,cur:[]};window.__ewCut=ewhI>=EWH.length?null:EWH[ewhI].d;
+    ew=ewhI>=EWH.length?EW0:reEW({lv:EWH[ewhI].lv,cur:[]},bars,EWH[ewhI].d);window.__ewCut=ewhI>=EWH.length?null:EWH[ewhI].d;
     document.getElementById('ewhD').textContent=lab();applyWaves()}};
 window.__ewhFill();
 // ---------- 파동 옮기기(사용자 고정점, 12/1): 파동 끝점을 다른 날로 옮기면 그 날을 그 등급 파동 끝으로 고정하고 뒤는 같은 규칙으로 다시 셈 ----------
-// 고정점 = 저장소 ew_pins.json {종목: [[등급, 날짜, 표기, 고점끝]]} — 이 화면이 GitHub API 로 커밋(토큰은 이 기기 localStorage 'ghTok'), 다음 빌드(elliott.analyze pins)에 반영.
+// 고정점 = 저장소 ew_pins.json {종목: [[등급, 날짜, 표기, 고점끝, 만든 날]]} — 이 화면이 GitHub API 로 커밋(토큰은 이 기기 localStorage 'ghTok'), 다음 빌드(elliott.analyze pins)에 반영.
 // 빌드에 쓴 고정점 = data/ew_pins.json, 적용 결과 = 종목 json ew.pin [[등급, 날짜, 1 표기대로·2 경계만·0 적용 못 함]]
 {const ID=CUR?.id,GH={o:location.hostname.split('.')[0],r:location.pathname.split('/')[1]};
  const BUILT=(ew?.pin||[]),st={on:false,sel:null,to:null,work:null,ops:[],last:null,desired:null,sha:null,built:null,msg:'',busy:false};
@@ -1137,7 +1190,9 @@ window.__ewhFill();
  // 저장 전 변경은 작업 목록(st.work)에 쌓이고 '저장'에 한 번에 커밋, '원래대로'로 모두 취소. 고정점 표기 '-' = 제거점, '' = 추가점(표기는 규칙대로)
  const basePins=()=>st.work??st.desired??st.built??[];
  const pk=p=>p[0]+'|'+p[1];
- const withPin=(drop,add)=>{let L=(basePins()||[]).filter(p=>!drop.some(d=>pk(d)===pk(p)));if(add)L=[...L.filter(p=>pk(p)!==pk(add)),add];return L.sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0)};
+ const pinDay=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+ const withPin=(drop,add)=>{if(add&&add.length<5)add=[...add,pinDay()];   // 5번째 = 만든 날(12/20): 파동 시점 다시 세기는 그날부터만 적용
+ let L=(basePins()||[]).filter(p=>!drop.some(d=>pk(d)===pk(p)));if(add)L=[...L.filter(p=>pk(p)!==pk(add)),add];return L.sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0)};
  const pinsWith=(m,t)=>withPin([[m.deg,m.e]],[m.deg,t,m.lab,m.up?1:0]);
  const pinTxt=p=>p[2]==='-'?`${p[0]} ${p[1].slice(5)} 제거`:p[2]===''?`${p[0]} ${p[1].slice(5)} 추가`:`${p[0]} ${p[2]} → ${p[1].slice(5)}`;
  const snapI=(lg,up,free)=>{const i=Math.max(0,Math.min(bars.length-1,Math.round(lg)));if(free)return i;   // 근처(±약 18px) 같은 종류 꼭지(고점 = 최고 종가, 저점 = 최저 종가)로 붙음
@@ -1150,7 +1205,7 @@ window.__ewhFill();
    while(pvWant){const p=pvWant;pvWant=null;
      if(!st.py){st.msg='계산 엔진 불러오는 중… (처음 한 번 약 10MB)';refresh()}
      try{const f=await pyLoad();st.py=1;await new Promise(r=>setTimeout(r,0));const r=JSON.parse(f(JSON.stringify(p)));
-       if(!pvWant&&st.on){st.pv=r;ew=r;st.msg='';applyWaves();panel()}}
+       if(!pvWant&&st.on){st.pv=r;ew=reEW(r,bars);st.msg='';applyWaves();panel()}}
      catch(e){st.msg=`미리보기 안 됨: ${e.message} — 저장 뒤 다음 빌드에서 반영`;st.py=0;PYP=null;pvWant=null;refresh()}}
    pvBusy=false}
  function unpreview(){if(st.pv){st.pv=null;ew=EW0;applyWaves()}}
@@ -1273,6 +1328,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
   const rg=regimeName(N);now.push(`추세 <b>${rg}</b>(ADX ${adx[N]?.toFixed(0)??'-'})`);
   // 큰 흐름: 진행 중인 가장 큰 등급
   const big=(ew?.cur||[])[0];if(big)now.push(`큰 흐름 <b>${big[0]} ${(p=>fmtW(big[0],p.pop(),p.join('-')))(String(big[1]).split('-'))}</b>(${big[2].slice(2)}~)`);
+  {const F=v=>v>=1000?Math.round(v).toLocaleString():(+v.toFixed(2));for(const x of (ew?.w4||[]))if(['인터미디에이트','마이너'].includes(x[0])&&'135'.includes(x[1]))now.push(`${x[0]} 네 파동 비교: <b>${x[1]}파 ${x[3]?'성립':'후보'}</b>${x[3]?'':` · ${F(x[4])} 넘으면 확정`} · ${F(x[5])} 깨면 취소${x[6].length?` · 다른 해석 ${x[6].join('·')}`:''}`)}
   if(pick){const legs=lv[pick],cur=legs[legs.length-1],[,lab,,st,up]=cur,k=keyOf(lab),u=!!up,prev=legs[legs.length-2];
     const days=N-(dayIdx.get(snapT(st))??N);
     const ws=CUR?.wst,conf=ws?ws[2]===1:days>=3;   // 파동 확정 = 라벨·시작일이 3영업일 유지(또는 시작이 3영업일 이전)
@@ -1380,7 +1436,7 @@ window.__chart={N,bars,adx,pdi,mdi,score,sq,ew,markers,ddn,churn,bigd}; // 점�
   document.title=`${it.n} · 3축 차트`;
   document.getElementById('tinfo').innerHTML=`<button class="tab" id="wstar" style="padding:0 8px;font-size:16px;line-height:1.5"></button><b>${it.n}</b><span class="muted">${it.id.startsWith('SEC')?'':code} · ${it.m}</span>
     <a class="lk" id="tsec">${it.s}</a><span>${it.d} 종가 <b>${fmtP(it.c)}</b> <span class="${it.ch>=0?'up':'dn'}">${it.ch>=0?'+':''}${it.ch}%</span></span>
-    ${rgBadge(it.rg)}<span>점수 ${it.sc} · 부호ADX ${it.sa}</span>${it.rs?`<span title="상대 강도: 최근 12개월(최근 분기 2배) 수익률의 시장 내 백분위 1~99, 80↑ = 주도주 후보${it.id.startsWith('SEC')?' (섹터: 소속 종목 평균의 섹터 간 백분위)':''}">RS <b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b></span>`:''}${(it.fl||[]).length?`<span class="wk">⚠ ${it.fl.join('·')}</span>`:''}${(it.wv||[]).length?`<span>파동 ${it.wv.map(([d,l,st])=>{const p=String(l).split('-'),lab=p.pop();return `<b style="color:${LABC};border-bottom:2px solid ${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${fmtW(d,lab,p.join('-'))}</b>`}).join(' ')}</span>`:''}${it.dd!=null?`<span class="${it.dd>=3?'wk':''}" title="최근 4주(20거래일) 분산일 수 — 3~5회면 보유 재평가·현금 확보(오닐)">분산일 ${it.dd}/4주</span>`:''}${it.sr!=null?`<span title="거래량 중 공매도 비중 (미국 FINRA 보고분 / 국내 KRX)">공매도 ${it.sr}%</span>`:''}
+    ${rgBadge(it.rg)}<span>점수 ${it.sc} · 부호ADX ${it.sa}</span>${it.rs?`<span title="상대 강도: 최근 12개월(최근 분기 2배) 수익률의 시장 내 백분위 1~99, 80↑ = 주도주 후보${it.id.startsWith('SEC')?' (섹터: 소속 종목 평균의 섹터 간 백분위)':''}">RS <b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b></span>`:''}${(it.fl||[]).length?`<span class="wk">⚠ ${it.fl.join('·')}</span>`:''}${(it.wv||[]).length?`<span id="wvH">파동 ${it.wv.map(WVH).join(' ')}</span>`:''}${it.dd!=null?`<span class="${it.dd>=3?'wk':''}" title="최근 4주(20거래일) 분산일 수 — 3~5회면 보유 재평가·현금 확보(오닐)">분산일 ${it.dd}/4주</span>`:''}${it.sr!=null?`<span title="거래량 중 공매도 비중 (미국 FINRA 보고분 / 국내 KRX)">공매도 ${it.sr}%</span>`:''}
     <span class="muted">갱신 ${new Date(UPD).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>`;
   document.getElementById('tsec').onclick=()=>{document.getElementById('ssec').value=it.s;showTab('S')};
   {const b=document.getElementById('wstar'),upd=()=>{const on=wOn(it.id);b.textContent=on?'★':'☆';b.style.color=on?'#ffd54f':'#9aa4b2';b.title=on?'관심종목에서 빼기':'관심종목에 넣기(관심 탭)'};upd();b.onclick=()=>{wToggle(it.id);upd()}}
