@@ -386,6 +386,8 @@ def cp_hist(out, today, bars, kept):
         rows = [x for x in today if x[0].startswith(mk + ':')]
         if days and rows:
             H[days[-1]] = [x for x in H.get(days[-1], []) if not x[0].startswith(mk + ':')] + rows
+        for d in [d for d in H if days and d < days[-250:][0]]:   # 보관 기간보다 옛 날짜(지수 자료가 잘린 날의 잘못된 기록) 제거
+            del H[d]
     for d in sorted(H)[:-250]:
         del H[d]
     with open(os.path.join(out, 'data', 'cp_hist.json'), 'w', encoding='utf-8') as f:
@@ -693,18 +695,34 @@ def ew_fallback(items):
                 log('경고: 엘리엇 실패 → 직전 파동 받기 실패', k, e)
 
 
+def ix_hole(b, start):
+    """국내 지수 일봉이 온전한지: FDR 은 연도별 파일을 받다 실패한 해를 알림 없이 빼고 돌려줌(2026-12-25 코스피 누락·코스닥 1년 전까지만 배포됨).
+    빠진 데가 있으면 이유, 없으면 None. 정상 최대 공백 = 11일(2000~)."""
+    if not b:
+        return '빈 자료'
+    ds = [dt.date.fromisoformat(x['time']) for x in b]
+    ds = [dt.date.fromisoformat(start)] + ds + [dt.date.today()]
+    g, d = max((y - x, x) for x, y in zip(ds, ds[1:]))
+    return f'{d} 뒤 {g.days}일 빔' if g.days > 15 else None
+
+
 def fetch_fdr(pairs, start, label):
     """pairs: [(id, fdr심볼)]"""
     res = {}
 
     def one(p):
-        err = None
-        for k in range(3):
+        err, ix = None, p[0].startswith('IX:')
+        for k in range(6 if ix else 3):
             try:
-                return p[0], to_bars(fdr.DataReader(p[1], LSTART or start))
+                b = to_bars(fdr.DataReader(p[1], LSTART or start))
+                if ix and (why := ix_hole(b, LSTART or start)):
+                    raise ValueError(why)
+                return p[0], b
             except Exception as e:
-                err = e; time.sleep(1 + k * 2)
+                err = e; time.sleep(10 * (k + 1) if ix else 1 + k * 2)
         log(label, '실패', p[1], err)
+        if ix:
+            sys.exit(f'{label} {p[1]} 자료가 온전하지 않음({err}) — 배포 중단(사이트는 직전 배포 유지)')
         return p[0], []
 
     with ThreadPoolExecutor(8) as ex:
@@ -1192,6 +1210,8 @@ def main():
             continue
         H = HIST['g'].setdefault(mk, {})
         H[days[-1]] = {it['id']: it['grp'] for it in kept if it['id'].startswith(mk + ':') and it.get('grp')}
+        for d in [d for d in H if d < days[-HIST_KEEP:][0]]:   # 보관 기간보다 옛 날짜(지수 자료가 잘린 날의 잘못된 기록) 제거
+            del H[d]
         need = [d for d in days[-HIST_BACK:-1] if d not in H]
         if need:
             log(f'오닐 묶음 기록 {mk}: {len(need)}영업일 다시 계산')
