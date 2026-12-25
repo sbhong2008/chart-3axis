@@ -1582,7 +1582,8 @@ def analyze_rest(daily, ws, pins=None, _pm=0):
             x = rows[-1]
             cur.append([g, (x[6] + '-' + x[1]) if len(x) > 6 else x[1], x[3]])
     # 일봉 등급 [등급, 하한, 상한](거래일) — 화면(anchorEW)이 빈 구간을 셀 때 씀: 기간은 D_LEVELS·MIN_TOL 에서만 정함(사용자 12/25)
-    ew = {'lv': lv, 'cur': cur, 'dl': [[g, max(1, math.ceil(lo * MIN_TOL)), hi] for g, lo, hi in D_LEVELS[1:]]}
+    ew = {'lv': lv, 'cur': cur, 'dl': [[g, max(1, math.ceil(lo * MIN_TOL)), hi] for g, lo, hi in D_LEVELS[1:]],
+          'cf': CONFIRM}   # 되돌림이 파동 폭의 이 비율 미만 = 큰 변동 없는 한 파동(상위 파동과 길이가 같을 수 있음, 사용자 12/25)
     if one:
         ew['w4'] = one
     en = _ends(res)
