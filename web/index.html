@@ -578,7 +578,7 @@ async function drawVal(){const el=document.getElementById('vbody');
 
 // ---------- 차트 (선택 종목) ----------
 // 화면을 열 때마다 연 종목만 다시 맞춤(사용자 12/25): 모든 등급에서 상승 = 1~5, 하락 = A~C, 최고 종가 = 5, 그 뒤 최저 종가 = C. 3파 최단·2파 침범 등 기본 원칙은 그대로
-function anchorEW(lv,T,C,dl,cf=0){
+function anchorEW(lv,T,C,dl,cf=0,pin){
   const G=['사이클','프라이머리','인터미디에이트','마이너'],SY={'사이클':['I','II','III','IV','V','A','B','C'],'프라이머리':['①','②','③','④','⑤','Ⓐ','Ⓑ','Ⓒ'],'인터미디에이트':['(1)','(2)','(3)','(4)','(5)','(A)','(B)','(C)'],'마이너':['1','2','3','4','5','A','B','C']};
   const ix=new Map(T.map((t,i)=>[t,i])),N=T.length,K='12345ABC',sy=(g,k)=>SY[g][K.indexOf(k)];
   const ks=(g,r)=>[...(r[6]?String(r[6]).split('-'):[]),r[1]].map(x=>K[SY[g].indexOf(x)]||'?'),all=(g,r,k)=>ks(g,r).every(x=>x===k);
@@ -613,6 +613,61 @@ function anchorEW(lv,T,C,dl,cf=0){
     const p=b-a>MAX[g]&&!calm(a,b,u)?cut(a,b,u):null;if(!p){if(A)return A;const w=row(g,u?'5':'C',a,b,live);w.one=1;return [w]}
     const B=[...sub(g,a,p[0],u,0),...sub(g,p[0],p[1],!u,0),...sub(g,p[1],b,u,live)];return A&&ea<=exc(g,B)?A:B};
   const RISE=(g,a,b,live)=>MAX[g]?sub(g,a,b,1,live):rise(g,a,b,live),DOWN=(g,a,b,live)=>MAX[g]?sub(g,a,b,0,live):down(g,a,b,live);
+  // ABC 가 연속되면(사이 반등에 글자가 없음) 하나의 A·B·C 로(사용자 12/25): 가장 큰 사이 반등 = B, 그 앞 = A, 뒤 = C, 안쪽 ABC 는 연장 표기 — 시작이 최고·끝이 최저일 때만(최저점 = C)
+  const one=(g,R)=>{const I=t=>ix.get(t),S=[];for(let i=0;i<R.length;i++){if(R[i][5]===2||R[i][4]||!all(g,R[i],'A'))continue;let j=i;   // S = 완성된 ABC 묶음 [첫 행, 끝 행]
+      while(j<R.length-1&&!(ks(g,R[j])[0]==='C'&&all(g,R[j],'C'))&&R[j+1][3]===R[j][0]&&R[j+1][5]!==2&&'ABC'.includes(ks(g,R[j+1])[0]))j++;
+      if(all(g,R[j],'C')&&!R[j][4]){S.push([i,j]);i=j}}
+    const link=(p,q)=>{const x=I(R[p[1]][0]),y=I(R[q[0]][3]);if(!(C[y]>C[x]))return 0;for(let k=p[1]+1;k<q[0];k++)if(R[k][5]!==2)return 0;return Math.log(C[y]/C[x])};
+    const join=(l,r,pre)=>{if(l===r)return R.slice(S[l][0],S[l][1]+1).map(w=>{const v=w.slice();v.o=w.o;v.z=w.z;if(pre.length)v[6]=[...pre.map(k=>sy(g,k)),...(w[6]?[w[6]]:[])].join('-');return v});
+      const a=I(R[S[l][0]][3]),b=I(R[S[r][1]][0]);for(let i=a+1;i<b;i++)if(C[i]>=C[a]||C[i]<=C[b])return null;
+      for(const k of [...Array(r-l).keys()].map(i=>l+i).sort((p,q)=>link(S[q],S[q+1])-link(S[p],S[p+1]))){const A=join(l,k,[...pre,'A']),Z=A&&join(k+1,r,[...pre,'C']);if(!Z)continue;
+        const m=row(g,'B',I(R[S[k][1]][0]),I(R[S[k+1][0]][3]));if(pre.length)m[6]=pre.map(q=>sy(g,q)).join('-');return [...A,m,...Z]}return null};
+    const out=[];let at=0;for(let l=0;l<S.length;l++){let e=l;while(e+1<S.length&&link(S[e],S[e+1]))e++;for(let r=e;r>l;r--){const z=join(l,r,[]);if(z){out.push(...R.slice(at,S[l][0]),...z);at=S[r][1]+1;l=r;break}}}
+    return [...out,...R.slice(at)]};
+  // 한 등급 전체를 1→2→3→4→5→A→B→C→1 주기로만 이어 셈(사용자 12/25: 모든 사이클은 1 로 시작해 최저점 C 로 끝남, C 다음은 반드시 1, 더 내려가면 그 C·A 가 연장)
+  // 저점→고점 다리 = 1~5(시작이 최저·끝이 최고), 고점→저점 다리 = A·B·C(시작이 최고·끝이 최저)를 번갈아 이어 붙이는 길 가운데 벌점이 가장 적은 길(기간 초과·미달, 4·1 겹침, 위 등급 파동 끝과 어긋남)
+  const LG=C.map(Math.log),sp=f=>{const t=[LG.slice()];for(let k=1;(1<<k)<=N;k++){const p=t[k-1],h=1<<(k-1);t.push(p.slice(0,N-(1<<k)+1).map((v,i)=>f(v,p[i+h])))}return (a,b)=>{const k=31-Math.clz32(b-a+1);return f(t[k][a],t[k][b-(1<<k)+1])}},mx=sp(Math.max),mn=sp(Math.min);
+  const clean=(a,b)=>{const u=LG[b]>LG[a];return u?mn(a,b)>=LG[a]&&mx(a,b)<=LG[b]:mx(a,b)<=LG[a]&&mn(a,b)>=LG[b]};
+  const PV=[];for(let i=1;i<N-1;i++){const u=C[i]>=C[i-1]&&C[i]>C[i+1],d=C[i]<=C[i-1]&&C[i]<C[i+1];if(u||d)PV.push([i,u?1:-1])}
+  {const q=[];for(const p of PV){const l=q[q.length-1];if(l&&l[1]===p[1]){if((LG[p[0]]-LG[l[0]])*p[1]>=0)q[q.length-1]=p}else q.push(p)}PV.length=0;PV.push(...q)}
+  const cycle=(g,ups,old)=>{const mi=MIN[g]||1,ma=MAX[g]||Infinity,UE=new Map(),OE=new Map();
+    for(const r of ups||[]){const b=ix.get(r[0]);if(b!=null&&!r[2])UE.set(b,r[4]?1:-1)}
+    for(const r of old){const b=ix.get(r[0]);if(b!=null&&r[5]!==2)OE.set(b,K[SY[g].indexOf(r[6]?String(r[6]).split('-')[0]:r[1])])}
+    const cm=new Map(),dur=(a,b)=>{const n=b-a;if(n<mi)return (mi-n)/mi;if(n<=ma)return 0;const k=a*N+b;if(!cm.has(k))cm.set(k,calm(a,b,C[b]>C[a]));return (cm.get(k)?.6:1)*(n-ma)/ma};
+    const wv=(a,b,k)=>dur(a,b)-(OE.get(b)===k?.15:0);
+    const inside=[0];{let c=0;const W=MAX[g]?.5:1;for(let i=0;i<N;i++){if(UE.has(i))c+=W;if('5C'.includes(OE.get(i)||'-'))c+=MAX[g]?.2:1;inside.push(c)}}
+    const ins=(a,b)=>b>a+1?inside[b]-inside[a+1]:0;   // 다리 안에 묻힌 위 등급 끝
+    const piv=(a,b)=>{let l=0,h=PV.length;while(l<h){const m=l+h>>1;PV[m][0]<=a?l=m+1:h=m}const v=[];for(;l<PV.length&&PV[l][0]<b;l++)v.push(PV[l]);
+      while(v.length&&v[0][1]!==(LG[b]>LG[a]?1:-1))v.shift();while(v.length&&v[v.length-1][1]===(LG[b]>LG[a]?1:-1))v.pop();
+      while(v.length>16){let m=1e9,k=-1;for(let i=0;i+1<v.length;i++){const q=Math.abs(LG[v[i][0]]-LG[v[i+1][0]]);if(q<m){m=q;k=i}}v.splice(k,2)}return v.map(p=>p[0])};
+    // 1~5: X = [a,1,2,3,4,b]
+    const U=(a,b)=>{const v=piv(a,b),n=v.length;let best=null;for(let i=0;i<n;i+=2){const p1=v[i];if(!clean(a,p1))continue;const c1=wv(a,p1,'1');for(let j=i+1;j<n;j+=2){const p2=v[j];if(C[p2]<=C[a]||!clean(p1,p2))continue;const c2=c1+wv(p1,p2,'2');if(best&&c2-.6>=best.c)continue;
+      for(let k=j+1;k<n;k+=2){const p3=v[k];if(C[p3]<=C[p1]||!clean(p2,p3))continue;const c3=c2+wv(p2,p3,'3');for(let m=k+1;m<n;m+=2){const p4=v[m];if(C[p4]<=C[p2]||!clean(p3,p4)||!clean(p4,b))continue;
+        const x=LG[p1]-LG[a],y=LG[p3]-LG[p2],z=LG[b]-LG[p4],X=C[p1]-C[a],Y=C[p3]-C[p2],Z=C[b]-C[p4];if(y<x&&y<z||Y<X&&Y<Z)continue;
+        const c=c3+wv(p3,p4,'4')+wv(p4,b,'5')+(C[p4]>C[p1]?0:.6)-.2*((LG[p1]-LG[p2]+LG[p3]-LG[p4])/(LG[b]-LG[a]));if(!best||c<best.c)best={c,X:[a,p1,p2,p3,p4,b]}}}}}return best};
+    const Dn=(a,b)=>{const v=piv(a,b),n=v.length;let best=null;for(let i=0;i<n;i+=2){const p=v[i];if(!clean(a,p))continue;for(let j=i+1;j<n;j+=2){const q=v[j];if(!clean(p,q)||!clean(q,b))continue;const c=wv(a,p,'A')+wv(p,q,'B')+wv(q,b,'C')-.3*(LG[q]-LG[p])/(LG[a]-LG[b]);if(!best||c<best.c)best={c,X:[a,p,q,b]}}}return best};
+    const L=(a,b,k,live)=>{const r=row(g,k,a,b,live);return r},E=N-1,F=new Map(),nodes=[0,...PV.map(p=>p[0]),E].filter((x,i,q)=>!i||x!==q[i-1]);
+    const typ=new Map(PV.map(p=>[p[0],p[1]]));typ.set(E,0);
+    const put=(b,s,c,from,w)=>{const k=b*2+(s>0?1:0),o=F.get(k);if(!o||c<o.c-1e-9)F.set(k,{c,from,w})};let fin=null;const end=(c,from,w)=>{if(!fin||c<fin.c-1e-9)fin={c,from,w}};
+    const LEG=MAX[g]?0:1.2,ONE=60;
+    // 창 앞에서 시작한 주기의 뒷부분: 5 | 4·5 | C | B·C
+    for(const b of nodes){if(b<1)continue;const hiE=mx(0,b)<=LG[b]&&typ.get(b)!==-1,loE=mn(0,b)>=LG[b]&&typ.get(b)!==1;if(!hiE&&(!loE||b>hi))continue;const e=b===E?1:0;let m=0;for(let i=0;i<=b;i++)if(hiE?C[i]<C[m]:C[i]>C[m])m=i;
+      const w=m===0?[['5C'[hiE?0:1],0,b,e]]:[['4B'[hiE?0:1],0,m],['5C'[hiE?0:1],m,b,e]],c=ins(0,b)+w.reduce((q,x)=>q+dur(x[1],x[2]),0)+LEG;put(b,hiE?1:-1,c,null,w);if(e)end(c,null,w)}
+    put(0,1,(C[0]>=C[1]?0:50),null,[]);put(0,-1,(C[0]<=C[1]?.5:50),null,[]);
+    for(const a of nodes){for(const s of [1,-1]){const key=a*2+(s>0?1:0),f=F.get(key);if(!f||a===E)continue;
+      if(s<0){let top=-1e9;for(const b of nodes){if(b<=a)continue;if(mn(a+1,b)<=LG[a])break;if(LG[b]<top)continue;top=LG[b];if(typ.get(b)===-1||!clean(a,b))continue;const z=U(a,b),e=b===E?1:0;
+            const w=z?z.X.slice(1).map((x,i)=>['12345'[i],z.X[i],x,e&&i===4?1:0]):[['5',a,b,e]],c=f.c+LEG+ins(a,b)+(z?z.c:ONE+dur(a,b));put(b,1,c,key,w);if(e&&z)end(c,key,w)}
+        // 진행 중: 1 | 1·2 | 1·2·3 | 1·2·3·4
+        if(a!==E&&a>=lo&&mn(a+1,E)>LG[a]){const q=(w,c)=>end(f.c+LEG+ins(a,E)+c,key,w),W=X=>X.slice(1).map((x,i)=>['1234'[i],X[i],x,i===X.length-2?1:0]),cs=X=>X.slice(1).reduce((t,x,i)=>t+wv(X[i],x,'1234'[i]),0);
+          if(clean(a,E))q(W([a,E]),cs([a,E]));const v=piv2(a,E);
+          for(let i=0;i<v.length;i++){const p1=v[i];if(typ.get(p1)!==1||!clean(a,p1))continue;if(C[E]<C[p1]&&C[E]>C[a]&&clean(p1,E))q(W([a,p1,E]),cs([a,p1,E]));
+            for(let j=i+1;j<v.length;j++){const p2=v[j];if(typ.get(p2)!==-1||C[p2]<=C[a]||!clean(p1,p2))continue;if(C[E]>C[p2]&&clean(p2,E))q(W([a,p1,p2,E]),cs([a,p1,p2,E])+(C[E]>C[p1]?0:.3));
+              for(let k=j+1;k<v.length;k++){const p3=v[k];if(typ.get(p3)!==1||C[p3]<=C[p1]||!clean(p2,p3))continue;const x=LG[p1]-LG[a],y=LG[p3]-LG[p2];if(C[E]<C[p3]&&C[E]>C[p2]&&clean(p3,E))q(W([a,p1,p2,p3,E]),cs([a,p1,p2,p3,E])+(y<x?.5:0)+(C[E]>C[p1]?0:.6))}}}}}
+      else{let bot=1e9;for(const b of nodes){if(b<=a)continue;if(mx(a+1,b)>=LG[a])break;if(LG[b]>bot)continue;bot=LG[b];if(typ.get(b)===1||!clean(a,b))continue;const z=Dn(a,b),e=b===E?1:0;
+          const w=z?z.X.slice(1).map((x,i)=>['ABC'[i],z.X[i],x,e&&i===2?1:0]):[['C',a,b,e]],c=f.c+LEG+ins(a,b)+(z?z.c:ONE+dur(a,b));put(b,-1,c,key,w);if(e)end(c,key,w)}}}}
+    if(!fin)return null;const w=[];let q=fin;for(;q;q=q.from==null?null:F.get(q.from))w.unshift(...q.w);const X=(k,a,b,e,path)=>{const u='135B'.includes(k),z=b-a>ma&&!calm(a,b,u)&&path.length<6?(u?U(a,b):Dn(a,b)):null;if(!z){const w=row(g,k,a,b,e);if(path.length)w.push(path.map(x=>sy(g,x)).join('-'));return [w]}return z.X.slice(1).flatMap((x,i)=>X((u?'12345':'ABC')[i],z.X[i],x,e&&i===z.X.length-2,[...path,k]))};
+    return w.flatMap(([k,a,b,e])=>X(k,a,b,e,[]))};
+  const piv2=(a,b)=>{const v=PV.filter(p=>p[0]>a&&p[0]<b);while(v.length>20){let m=1e9,k=-1;for(let i=0;i+1<v.length;i++){const q=Math.abs(LG[v[i][0]]-LG[v[i+1][0]]);if(q<m){m=q;k=i}}v.splice(k,2)}return v.map(p=>p[0])};
   const srt=R=>R.sort((a,b)=>a[3]<b[3]?-1:a[3]>b[3]?1:a[0]<b[0]?-1:a[0]>b[0]?1:0),out=[];if(N<3)return lv;
   let hi=0;for(let i=0;i<N;i++)if(C[i]>=C[hi])hi=i;let lo=hi;for(let i=hi;i<N;i++)if(C[i]<=C[lo])lo=i;
   let up=null;for(const g of G){let R=((lv.find(x=>x[0]===g)||[])[1]||[]).map(r=>r.slice());if(!R.length&&!up)continue;srt(R);R.forEach((r,i)=>{r.o=!i||R[i-1][0]!==r[3]});
@@ -640,10 +695,13 @@ function anchorEW(lv,T,C,dl,cf=0){
       const st='1A'.includes(ks(g,y)[0])&&ks(g,y).every(q=>'1A'.includes(q));
       if(st||must(y)){for(let j=i-1;j>=0&&!must(R[j]);j--){const f=ks(g,R[j]).every(q=>'1A'.includes(q));if(R[j][5]===2)break;R[j][5]=2;if(f||j&&R[j-1][0]!==R[j][3])break}}
       else for(let j=i;j<R.length;j++){const f=ks(g,R[j]).every(q=>'1A'.includes(q));if(must(R[j])||j>i&&(f||R[j][3]!==R[j-1][0]))break;R[j][5]=2}}}
+    // 사용자가 고정점을 둔 등급은 그 셈을 그대로 둠. 기간 자료가 없는 큰 등급은 주기가 어긋난 종목만 다시 셈
+    if(dl&&!(pin||[]).some(p=>p[0]===g&&p[2])){const w=R.filter(r=>r[0]>T[0]),k=r=>ks(g,r)[0];
+      if(MAX[g]||w.some((r,i)=>r[5]===2||i&&(w[i-1][0]!==r[3]||NX[k(w[i-1])]!==k(r)&&!(k(w[i-1])===k(r)&&(r[6]||w[i-1][6]))))){const z=cycle(g,up,R);if(z)R=z}}
     out.push([g,R]);up=R}
   return out}
 // 차트를 열 때(그리고 시점 슬라이더·파동 옮기기 미리보기 때) 그 종목만 다시 맞춤
-const reEW=(e,bars,cut)=>{if(!e?.lv?.length)return e;const B=cut?bars.filter(b=>b.time<=cut):bars,lv=anchorEW(e.lv,B.map(b=>b.time),B.map(b=>b.close),e.dl,e.cf);
+const reEW=(e,bars,cut)=>{if(!e?.lv?.length)return e;const B=cut?bars.filter(b=>b.time<=cut):bars,lv=anchorEW(e.lv,B.map(b=>b.time),B.map(b=>b.close),e.dl,e.cf,e.pin);
   return {...e,lv,end:undefined,cand:undefined,w4:undefined,cur:lv.filter(([,R])=>R.length&&R[R.length-1][2]).map(([g,R])=>{const r=R[R.length-1];return [g,(r[6]?r[6]+'-':'')+r[1],r[3]]})}};
 const WVH=([d,l,st])=>{const p=String(l).split('-'),lab=p.pop();return `<b style="color:${LABC};border-bottom:2px solid ${DEGC0[d]||'#ccc'}" title="${d} — ${st}부터 진행">${fmtW(d,lab,p.join('-'))}</b>`};
 function render(bars,ew,J){ew=reEW(ew,bars);{const h=document.getElementById('wvH');if(h&&ew?.cur?.length)h.innerHTML='파동 '+ew.cur.map(WVH).join(' ')}drawDegSel();
@@ -914,9 +972,9 @@ function waveGroups(){const on=degOn(),g=new Map(),drawn=new Set(),shown=degShow
   const add=(t,pos,deg,text,m)=>{const k=t+'|'+pos;if(!g.has(k))g.set(k,{time:t,pos,rows:[]});if(g.get(k).rows.some(r=>r.text===text))return;g.get(k).rows.push({deg,text,m,prov:PROV.has(deg+'|'+(m?.e||cur_e)),ext:text===cur_l?cur_x:0})};let cur_e='',cur_l='',cur_x=0;   // ext = 연장 깊이(0 = 정규 파동)   // m = 옮기기용 {deg, e 끝날짜, lab 표기, up}
   const FIVE=new Set();for(const [q0,L] of (ew?.lv||[]))for(const r of L)if(r[4]&&!r[2]&&ukey(topLab(r[1],r[6],1)[0])==='5')FIVE.add(q0+'|'+r[0]);
   for(const [deg,legs] of (ew?.lv||[])){if(!on2.has(deg))continue;
-    for(const [e,lab0,live,st,up,dup,xg0,pd] of fillRows(deg,legs)){if(dup===2)continue;
+    const FR=[...fillRows(deg,legs)],top0=r=>ukey(r[6]?String(r[6]).split('-')[0]:r[1]);for(const [e,lab0,live,st,up,dup,xg0,pd] of FR){if(dup===2)continue;
       if(pd&&(on2.has(pd)||drawn.has(pd+e)))continue;if(pd)drawn.add(pd+e);   // 위 등급이 켜져 있으면 그 글자는 이미 그려짐
-      const dg=pd||deg;let [lb,xg]=live?[lab0,xg0||'']:topLab(lab0,xg0,up);if(xg&&ukey(lb)==='A'&&FIVE.has(dg+'|'+st))xg='';const lab=fmtW(dg,lb,xg);cur_e=e;cur_l=lab;cur_x=xg?xg.split('-').length:0;
+      const dg=pd||deg;let [lb,xg]=live?[lab0,xg0||'']:topLab(lab0,xg0,up);if(xg&&ukey(lb)==='A'&&FIVE.has(dg+'|'+st)&&!(ukey(xg.split('-')[0])==='A'&&FR.some(r=>r[3]>st&&top0(r)!=='A')))xg='';const lab=fmtW(dg,lb,xg);cur_e=e;cur_l=lab;cur_x=xg?xg.split('-').length:0;
       const t=e>=firstT?snapT(e):null;if(t)add(t,up?'aboveBar':'belowBar',dg,lab,live?undefined:{deg:dg,e,lab:xg0?`${xg0}-${lab0}`:lab0,up})}}
   // 추세의 극점인데 그 등급의 끝(5·C)이 비어 있으면 채움(ew.end)
   for(const [dg,e,lab,up] of (ew?.end||[]))if(on2.has(dg)&&e>=firstT){const t=snapT(e),pos=up?'aboveBar':'belowBar';if(t&&!(g.get(t+'|'+pos)?.rows||[]).some(r=>r.deg===dg)){cur_e=e;cur_l='';add(t,pos,dg,fmtW(dg,lab))}}
