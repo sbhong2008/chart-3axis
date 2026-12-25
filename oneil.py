@@ -11,7 +11,8 @@ import math
 
 FTD_GAIN = 0.0125          # 반등 확인일 최소 상승률
 CORR_DD = 0.08             # 조정 판정: 상승 이후 고점 대비 하락폭
-RULE_V = 2                 # 묶음 규칙 버전(바뀌면 옛 묶음 기록을 버리고 최근 40영업일을 새 규칙으로 다시 계산)
+RULE_V = 3                 # 묶음 규칙 버전(바뀌면 옛 묶음 기록을 버리고 최근 40영업일을 새 규칙으로 다시 계산)
+PV_FAIL = 0.95             # 돌파 뒤 종가가 피벗 −5% 아래면 돌파 실패(사용자 12/25), 피벗~−5% = '피벗 아래'(② 피벗 근접)
 BRK_VOL = 1.4              # 돌파 거래량: 50일 평균의 1.4배(+40%)
 
 
@@ -322,7 +323,7 @@ def find_base(W, end, bear=False):
 
 def _attempts(bars, C, W, bs):
     """이중 바닥: 두 번째 저점 뒤 피벗(가운데 고점) 돌파 시도를 처음부터 차례로 봄(12/25 — 이미 피벗 위인 종목의 돌파일이
-    최근 주로 늦게 찍히던 것). 시도 = 종가 피벗 위 첫날, 실패 = 그 뒤 종가 −3% 아래 또는 저가 −8%.
+    최근 주로 늦게 찍히던 것). 시도 = 종가 피벗 위 첫날, 실패 = 그 뒤 종가 −5% 아래 또는 저가 −8%.
     반환 (진행 중 돌파일 번호, 마지막 실패한 돌파일 번호)"""
     pv, w = bs['pv'], W[bs['b2']]
     z = min(range(w['i0'], w['i1'] + 1), key=lambda i: bars[i]['low'])
@@ -331,7 +332,7 @@ def _attempts(bars, C, W, bs):
         if bd is None:
             if C[i] > pv:
                 bd = i
-        elif C[i] < pv * 0.97 or bars[i]['low'] <= pv * 0.92:
+        elif C[i] < pv * PV_FAIL or bars[i]['low'] <= pv * 0.92:
             bd, bad = None, bd
     return bd, bad
 
@@ -389,8 +390,10 @@ def base_now(bars, bear=False):
         out['bd'], out['bv'] = bars[bd]['time'], (round((vr - 1) * 100) if vr else None)
         out['ck'] = out['ck'] + [[f'돌파 거래량 {"+" if vr and vr >= 1 else ""}{out["bv"]}% (기준 +40%↑)', bool(vr and vr >= BRK_VOL)]]
         low_after = min(b['low'] for b in bars[bd:])
-        if low_after <= pv * 0.92 or c < pv * 0.97 or bs.get('b2') is not None and bd == bad:
+        if low_after <= pv * 0.92 or c < pv * PV_FAIL or bs.get('b2') is not None and bd == bad:
             out['st'] = '돌파 실패'
+        elif c < pv:                                         # 돌파했다가 피벗 아래(−5% 이내)로 밀림 = 재돌파 대기
+            out['st'], out['gap'] = '피벗 아래', round((pv / c - 1) * 100, 1)
         elif c <= pv * 1.05:
             out['st'] = '매수 구간'
         else:
@@ -468,13 +471,13 @@ WARN = ('최후고점', '50일↓', '반등실패')
 
 
 def letters(st, gap, oskey, rs, up, ok=True, halt=False):
-    """묶음 글자: B 매수 구간(돌파 거래량 +40%↑·이전 상승 기준 충족) · M 매수 구간인데 그 조건 미달 · N 피벗 근접(형성 중, 5% 이내) · R 최근 10일 바닥돌파 · S RS 90↑·상승 추세 · W 경고"""
+    """묶음 글자: B 매수 구간(돌파 거래량 +40%↑·이전 상승 기준 충족) · M 매수 구간인데 그 조건 미달 · N 피벗 근접(형성 중 5% 이내 · 돌파 뒤 피벗 아래 −5% 이내) · R 최근 10일 바닥돌파 · S RS 90↑·상승 추세 · W 경고"""
     if halt:                                                 # 거래정지 종목은 묶음에 넣지 않음
         return ''
     g = ''
     if st == '매수 구간':
         g += 'B' if ok else 'M'
-    if st == '형성 중' and gap is not None and gap <= 5:
+    if st == '피벗 아래' or st == '형성 중' and gap is not None and gap <= 5:
         g += 'N'
     if oskey == '바닥돌파':
         g += 'R'

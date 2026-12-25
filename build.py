@@ -1173,7 +1173,7 @@ def main():
                 v = mem[it['s']]
                 lead = sorted((x for x in v if x.get('rs')), key=lambda x: -x['rs'])[:3]
                 it['rs'] = srk.get(it['s'])
-                it['ss'] = {'n': len(v), 'base': sum(1 for x in v if x.get('pk') and x['pk'][1] == '형성 중'),
+                it['ss'] = {'n': len(v), 'base': sum(1 for x in v if x.get('pk') and x['pk'][1] in ('형성 중', '피벗 아래')),
                             'brk': sum(1 for x in v if x.get('pk') and (x['pk'][1] == '매수 구간' or x['pk'][1].startswith('확장'))),
                             'fail': sum(1 for x in v if x.get('pk') and x['pk'][1] == '돌파 실패'),
                             'rs80': sum(1 for x in v if (x.get('rs') or 0) >= 80),

@@ -502,7 +502,7 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
   const br=M.br?`<div class="ocard"><div class="muted">시장 폭 (${M.br.n}종목)</div><b class="st">50일선 위 ${M.br.a50}%</b><div>신고가 ${M.br.nh} · 신저가 ${M.br.nl}</div></div>`:'';
   const vb=k=>V_[k]?` <span class="${VCLS[V_[k].v]||''}" title="2년 검증 판정">${V_[k].v}</span>`:'';
   const pkTxt=it=>it.pk?`${it.pk[0]}`:'<span class="muted">-</span>';
-  const stTxt=it=>!it.pk?'':it.pk[1]==='형성 중'?`형성 중 <small class="muted">(피벗까지 ${it.pk[2]}%)</small>`:`${it.pk[1]}`;
+  const stTxt=it=>!it.pk?'':it.pk[1]==='형성 중'?`형성 중 <small class="muted">(피벗까지 ${it.pk[2]}%)</small>`:it.pk[1]==='피벗 아래'?`피벗 아래 <small class="muted">(재돌파까지 ${it.pk[2]}%)</small>`:`${it.pk[1]}`;
   const giOf=(it,tn)=>it.gi&&(it.gi[tn]||Object.values(it.gi)[0]);   // 편입 = 그 표의 묶음 기준
   const row=(it,cols,tn)=>`<tr onclick="go('${it.id}')"><td>${it.n} <small class="muted">${it.id.split(':')[1]}</small></td>${cols.map(c=>`<td>${c(it,tn)}</td>`).join('')}</tr>`;
   const C_={sec:['섹터',it=>it.s||''],c:['종가',it=>fmtP(it.c)],ch:['등락',it=>pc(it.ch)],rs:['RS',it=>it.rs?`<b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b>`:'-'],
@@ -524,9 +524,9 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
   const st=U.filter(it=>it.id.startsWith(mk+':')&&it.m!=='ETF');
   const GN={B:'①',M:'①△',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'없음';
   const inG=g=>it=>(it.grp||'').includes(g);
-  const G=[['B','① 매수 구간','피벗 돌파 뒤 +5% 이내 · 돌파 거래량 +40%↑ · 이전 상승 기준 충족 · 손절 −8%',st.filter(inG('B')).sort(byRS)],
-    ['M','①△ 매수 구간 · 조건 미달','피벗 돌파 뒤 +5% 이내지만 돌파 거래량(+40%↑) 또는 이전 상승(30%↑, 평평한 바닥·정방형 20%↑)이 모자람',st.filter(inG('M')).sort(byRS)],
-    ['N','② 피벗 근접','바닥 형성 중, 피벗까지 5% 이내 — 돌파 + 거래량 +40%↑ 대기',st.filter(inG('N')).sort((a,b)=>(a.pk?.[2]??99)-(b.pk?.[2]??99))],
+  const G=[['B','① 매수 구간','종가가 피벗 ~ 피벗 +5% · 돌파 거래량 +40%↑ · 이전 상승 기준 충족 · 손절 −8%',st.filter(inG('B')).sort(byRS)],
+    ['M','①△ 매수 구간 · 조건 미달','종가가 피벗 ~ 피벗 +5%지만 돌파 거래량(+40%↑) 또는 이전 상승(30%↑, 평평한 바닥·정방형 20%↑)이 모자람',st.filter(inG('M')).sort(byRS)],
+    ['N','② 피벗 근접','바닥 형성 중 피벗까지 5% 이내, 또는 돌파했다가 피벗 아래 −5% 이내로 밀림(재돌파 대기) — 돌파 + 거래량 +40%↑ 대기',st.filter(inG('N')).sort((a,b)=>(a.pk?.[2]??99)-(b.pk?.[2]??99))],
     ['R','③ 최근 바닥돌파','최근 10거래일 ◆바닥돌파 신호',st.filter(inG('R')).sort(byRS)],
     ['S','④ RS 주도주','RS 90↑ · 상승 추세 — 하락장에서 버티는 다음 주도주 후보',st.filter(inG('S')).sort(byRS)],
     ['W','⑤ 경고','돌파 실패 · 최근 10일 최후고점·50일↓·반등실패',st.filter(inG('W')).sort(byRS)]];
@@ -1373,6 +1373,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
     const upm=!!(ms&&ms.st==='상승 확인'),stop=PT.st==='형성 중'?` · 돌파 뒤 손절 기준 ${P(PT.stop)}(피벗 −8%)`:` · 손절 <b>${P(PT.stop)}</b>`;
     const pa=PT.st==='형성 중'?(upm?`피벗 ${P(PT.pv)} 돌파 + 거래량 +40%↑ 확인 시 매수 검토`:`바닥 형성 중 — 시장이 '${ms?ms.st:'-'}'이라 돌파 매수는 확인일 뒤로`)+stop
       :PT.st==='매수 구간'?`피벗 위 5% 이내(매수 구간)${upm?'':` — 시장 '${ms?ms.st:'-'}', 돌파 실패율 높음`}`+stop
+      :PT.st==='피벗 아래'?`돌파 뒤 피벗 아래로 밀림 — ${P(PT.pv)} 재돌파 확인 전 신규 매수 자제`+stop
       :PT.st==='돌파 실패'?'돌파 실패(피벗 아래 복귀) — 정리·관망':'피벗 +5% 넘게 올라 추격 매수 자제';
     act.push(`[오닐] ${pa}`)}
   else if(!isIX&&!isSEC&&mk)now.push('패턴 없음');
@@ -1384,7 +1385,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
   if(CK){const v=verdictOf(id,CK[0]),up=CK[0].endsWith('↑');cpB=up&&CK[2]==='일치'&&CK[5]!=='충돌'&&v!=='역효과';
     now.push(`차트패턴 <b>${CK[0]}</b>(${CK[1].slice(5)}${v?` · 검증 ${v}`:''}) — 엘리엇 <span class="${CK[2]==='일치'?'g':CK[2]==='부분'?'y':'r'}">${CK[2]}</span>${CK[3]?`(${CK[3]} 끝)`:''}${CK[5]?` · 지금 흐름 <span class="${CK[5]==='일치'?'g':'r'}">${CK[5]}</span>`:''}`);
     if(CK[2]!=='일치'||CK[5]==='충돌')act.push(`<span class="y">차트패턴 ${CK[0]}${CK[2]!=='일치'?' 자리가 엘리엇 파동 끝과 다름':''}${CK[5]==='충돌'?' · 엘리엇 진행 방향과 반대':''} — 한쪽만 믿지 말고 확인</span>`)}
-  if(!isIX&&!isSEC&&mk){const evs=[['오닐',!!(PT&&['형성 중','매수 구간'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')],['차트패턴',cpB]];
+  if(!isIX&&!isSEC&&mk){const evs=[['오닐',!!(PT&&['형성 중','매수 구간','피벗 아래'].includes(PT.st)&&(it.rs||0)>=70)],['ADX',adx[N]>=20&&dir[N]>0],['시장',!!(ms&&ms.st==='상승 확인')],['차트패턴',cpB]];
     const ok=evs.filter(x=>x[1]).length;act.push(`근거 <b>${'●'.repeat(ok)}${'○'.repeat(evs.length-ok)}</b>${ok<evs.length?` <small>(아님: ${evs.filter(x=>!x[1]).map(x=>x[0]).join('·')})</small>`:''}`)}
   el.innerHTML=`${mline}<div><b>현재</b> ${now.join(' · ')} ${ck}</div><div><b>대응</b> <span class="${tone}">${act.join(' · ')}</span> <small>· 자동 구조 해석(매 빌드 재계산 — 과거 라벨도 바뀜), 매수·매도 신호 아님</small></div>`}
 tsum();
