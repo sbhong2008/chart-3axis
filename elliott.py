@@ -610,7 +610,7 @@ def _kind_of(key, pat):
 
 
 # ---------- 사이클(주봉 장기) ----------
-def _cycle_legs(H, L):
+def _cycle_legs(H, L, rm=None):
     """주봉 장기 흐름 → 사이클 다리(1~10년): 문턱을 올리며 끝난 다리가 모두 약 1년(40주) 이상이 되는 가장 작은 문턱,
     그래도 10년(520주)을 넘는 다리는 그 안을 더 작은 문턱으로 나눔(가장 큰 되돌림부터)"""
     lo_w, hi_w = 40, W_LEVELS[0][2]
@@ -622,7 +622,7 @@ def _cycle_legs(H, L):
         best = pv
         if all(b[0] - a[0] >= lo_w for a, b in zip(pv[:-1], pv[1:-1])):
             break
-    return _split_long(H, L, list(best or []), lo_w, hi_w)
+    return _split_long(H, L, list(best or []), lo_w, hi_w, rm)
 
 
 def _snap(H, L, legs):
@@ -643,9 +643,9 @@ def _snap(H, L, legs):
     return lg
 
 
-def _split_long(H, L, pv, lo_w, hi_w):
-    """10년(hi_w)을 넘는 다리를 그 안 가장 큰 되돌림 한 쌍으로 나눔(양쪽 lo_w 이상)"""
-    rm = _RM(H, L)
+def _split_long(H, L, pv, lo_w, hi_w, rm=None):
+    """10년(hi_w)을 넘는 다리를 그 안 가장 큰 되돌림 한 쌍으로 나눔(양쪽 lo_w 이상). rm = 같은 H·L 로 미리 만든 표(재사용)"""
+    rm = rm or _RM(H, L)
     for _ in range(20):
         long_ = [(j, pv[j + 1][0] - pv[j][0]) for j in range(len(pv) - 1) if pv[j + 1][0] - pv[j][0] > hi_w]
         if not long_:
@@ -962,7 +962,8 @@ def weekly_state(src):
         return st
     H, L = [w['hc'] for w in W], [w['lc'] for w in W]
     T = [(w['lcd'], w['hcd']) for w in W]
-    legs = _cycle_legs(H, L)
+    rm = _RM(H, L)                        # 주봉 전체 표 하나를 아래에서 계속 재사용(12/25 속도 — 결과 같음)
+    legs = _cycle_legs(H, L, rm)
     if len(legs) < 2:
         return st
     # 첫 꼭지 = 자료 시작 ~ 둘째 꼭지 사이 진짜 극점(지그재그 시작 치우침 — DB 2015-01 사상 최저가 첫 상승 다리 안에 묻히던 것)
@@ -982,7 +983,7 @@ def weekly_state(src):
             fav = math.log(min(L[pk:]) if tk == 1 else max(H[pk:]))
             ok = (n - 1 - pk) >= W_LEVELS[0][1] or abs(fav - pb) >= 0.382 * abs(pb - pa) or pk in (ath, atl)
         legs = legs + [(n - 1, -tk)] if ok else legs[:-1] + [(n - 1, tk)]
-        legs = _split_long(H, L, legs, 40, W_LEVELS[0][2])   # 진행 중 마지막 다리도 10년 넘으면 나눔(12/20 깨끗한나라 2015~ 하락 11년)
+        legs = _split_long(H, L, legs, 40, W_LEVELS[0][2], rm)   # 진행 중 마지막 다리도 10년 넘으면 나눔(12/20 깨끗한나라 2015~ 하락 11년)
     legs = _snap(H, L, legs)
     def _px(lg):
         """꼭지 가격(로그). 진행 중 마지막 다리 끝 = 최근 주가 아니라 지금까지의 극점(앞 파동들과 비교하는 값, 사용자 12/24)"""
@@ -1011,6 +1012,7 @@ def weekly_state(src):
     kp = _label_cyc(xs, legs[1][1] == 1, hi_i, lo_i)
     if kp is None:
         # 다리 개수가 모자라 최고 = 5·최저 = C 를 함께 못 맞춤 → 한 다리 안 가장 큰 되돌림(양쪽 31주 이상)을 꼭지로 더해 다시(최대 2번)
+      spl, lab = {}, {}                   # 같은 다리 나누기·같은 꼭지 묶음 표기는 한 번만 계산(12/25 속도 — 결과 같음)
       for lo31 in (int(W_LEVELS[0][1] * MIN_TOL), 20, 13, 8, 4, 2, 1):
         cand = [legs]
         for _ in range(4):
@@ -1019,16 +1021,24 @@ def weekly_state(src):
                 ex = [k for k, (i, _) in enumerate(lg) if i in (ath, atl)] + [len(lg) - 1]
                 for j in range(len(lg) - 1):
                     dj = lg[j + 1][0] - lg[j][0]
-                    l2 = lg[:j] + _split_long(H, L, [lg[j], lg[j + 1]], lo31, dj - 1) + lg[j + 2:] if dj > 2 * lo31 else None
+                    l2 = None
+                    if dj > 2 * lo31:
+                        ky = (lg[j], lg[j + 1], lo31)
+                        if ky not in spl:
+                            spl[ky] = _split_long(H, L, [lg[j], lg[j + 1]], lo31, dj - 1, rm)
+                        l2 = lg[:j] + spl[ky] + lg[j + 2:]
                     if l2 and len(l2) > len(lg):
                         nxt.append((min(min(abs(j - k), abs(j + 1 - k)) for k in ex), len(nxt), l2))   # 극점 옆 다리부터
             nxt = [l2 for _, _, l2 in sorted(nxt)]
             got = []
             for lg in nxt:
                 lg = _snap(H, L, lg)
-                h_, l_ = _idx(lg)
-                x2 = _px(lg)
-                k2 = _label_cyc(x2, lg[1][1] == 1, h_, l_)
+                ky = tuple(lg)
+                if ky not in lab:
+                    h_, l_ = _idx(lg)
+                    x2 = _px(lg)
+                    lab[ky] = (x2, _label_cyc(x2, lg[1][1] == 1, h_, l_))
+                x2, k2 = lab[ky]
                 if k2 is not None:
                     got.append((len(lg), lg, x2, k2))
             if got:
