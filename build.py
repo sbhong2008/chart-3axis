@@ -361,6 +361,9 @@ def load_hist():
         log('오닐 묶음 기록 없음 → 새로 만듦', e)
         h = {}
     h.setdefault('g', {}); h.setdefault('w', {})
+    if h.get('v') != oneil.RULE_V:                           # 묶음 규칙이 바뀜 → 옛 묶음 기록은 버리고 다시 계산(파동 기록 w 는 그대로)
+        log(f'오닐 묶음 규칙 v{h.get("v", 1)} → v{oneil.RULE_V}: 묶음 기록 다시 계산')
+        h['g'], h['v'] = {}, oneil.RULE_V
     return h
 
 
@@ -1037,7 +1040,7 @@ def main():
     # 오닐 시장 상태(지수): 한국 = 코스피(+코스닥), 미국 = S&P500(+나스닥)
     MS = {k: oneil.market_state(bars.get(f'IX:{k}') or []) for k in ('KS11', 'KQ11', 'GSPC', 'IXIC')}
     bear = {'KR': (MS['KS11'] or {}).get('st') not in ('상승 확인',), 'US': (MS['GSPC'] or {}).get('st') not in ('상승 확인',)}
-    rsraw, rsetf = {}, {}
+    rsraw, rsetf, HALT = {}, {}, set()                       # HALT = 거래정지(최근 5일 거래량 0)
     CPT = []                                                 # 오늘 새 차트 패턴 [[id, 키, 엘리엇 비교]]
     GB = {}                                                  # 묶음 시계열용: id → (일봉, 지표, 오닐 신호)
     for it in items:
@@ -1082,12 +1085,15 @@ def main():
                 (rsetf if it['m'] == 'ETF' else rsraw)[it['id']] = oneil.rs_raw([x['close'] for x in b])
                 if it['m'] != 'ETF':
                     GB[it['id']] = (b, r, osg)
+            if mk in ('KR', 'US') and oneil.halted(b):
+                HALT.add(it['id'])
             pat = oneil.base_now(b, bear[omk])
             if pat:
                 extra['pat'] = pat
                 c_ = b[-1]['close']
                 it['pk'] = [pat['k'], pat['st'], pat.get('gap'), pat['stg'], pat['pv'],
-                            round((c_ / pat['pv'] - 1) * 100, 1)]   # [패턴, 상태, 피벗까지 %, n번째, 피벗, 피벗 대비 %]
+                            round((c_ / pat['pv'] - 1) * 100, 1), pat.get('bv'), pat.get('ok', 0), int(pat['ck'][0][1])]
+                # [패턴, 상태, 피벗까지 %, n번째, 피벗, 피벗 대비 %, 돌파 거래량 %, 매수 조건 충족, 이전 상승 충족]
         if mk != 'SEC' and len(b) >= 60:                    # 차트 패턴(cpat.py) + 엘리엇 비교 — 종목 신호는 일일 검증에 넣음
             try:
                 th_ = elliott.auto_th([x['high'] for x in b], [x['low'] for x in b], [x['close'] for x in b], 1.5, .02, .08)
@@ -1176,8 +1182,9 @@ def main():
     HIST = load_hist()
     for it in kept:
         if it['id'][:3] in ('KR:', 'US:') and it['m'] != 'ETF':
-            pk = it.get('pk') or [None, None, None]
-            it['grp'] = oneil.letters(pk[1], pk[2], (it.get('osl') or [None, None])[1], it.get('rs'), '↑' in (it.get('rg') or ''))
+            pk = it.get('pk') or [None] * 9
+            it['grp'] = oneil.letters(pk[1], pk[2], (it.get('osl') or [None, None])[1], it.get('rs'), '↑' in (it.get('rg') or ''),
+                                      bool(pk[7]), it['id'] in HALT)
     GSTAT = {}
     for mk, ixid in (('KR', 'IX:KS11'), ('US', 'IX:GSPC')):
         days = [x['time'] for x in bars.get(ixid, [])]
@@ -1204,7 +1211,7 @@ def main():
                     x = oneil.day_state(b_, [y['close'] for y in b_], r_['adx'], r_['dir'], osg_, k_, bear_)
                     st_[i_], raw[i_] = x, x[3]
                 rk_ = oneil.pct_rank(raw)
-                H[d] = {i_: g for i_, x in st_.items() if (g := oneil.letters(x[0], x[1], x[2], rk_.get(i_), x[4]))}
+                H[d] = {i_: g for i_, x in st_.items() if (g := oneil.letters(x[0], x[1], x[2], rk_.get(i_), x[4], x[5], x[6]))}
         for d in sorted(H)[:-HIST_KEEP]:
             del H[d]
         dts = sorted(H)

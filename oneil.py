@@ -11,6 +11,7 @@ import math
 
 FTD_GAIN = 0.0125          # 반등 확인일 최소 상승률
 CORR_DD = 0.08             # 조정 판정: 상승 이후 고점 대비 하락폭
+RULE_V = 2                 # 묶음 규칙 버전(바뀌면 옛 묶음 기록을 버리고 최근 40영업일을 새 규칙으로 다시 계산)
 BRK_VOL = 1.4              # 돌파 거래량: 50일 평균의 1.4배(+40%)
 
 
@@ -49,18 +50,29 @@ def market_state(bars):
     C = [b['close'] for b in bars]; L = [b['low'] for b in bars]; V = [b.get('volume') or 0 for b in bars]
     T = [b['time'] for b in bars]
     ma50 = sma(C, 50)
-    _, ddn = dist_days(C, V)
+    ddf, ddn = dist_days(C, V)
+
+    def dda(i, a):
+        """i 날 분산일 누적 — 반등 확인일(a) 뒤의 것만(확인일 이전 분산일이 새 상승을 바로 조정으로 되돌리던 것, 12/25)"""
+        k, h_ = 0, -1e300
+        for j in range(i, max(a, i - 20), -1):
+            if ddf[j] and h_ < C[j] * 1.05:
+                k += 1
+            h_ = max(h_, C[j])
+        return k
+    fi = -1                                                  # 마지막 반등 확인일 번호
     hasv = sum(1 for v in V[-60:] if v) > 40
     st = '상승 확인' if C[60] >= ma50[60] else '조정 중'
     hi, low, day1, since, ftd, ev = C[60], L[60], None, T[60], None, []
     for i in range(61, n):
         if st in ('상승 확인', '압력 증가'):
             hi = max(hi, C[i])
-            if C[i] <= hi * (1 - CORR_DD) or (C[i] < ma50[i] and ddn[i] >= 6):
+            nd = dda(i, fi)
+            if C[i] <= hi * (1 - CORR_DD) or (C[i] < ma50[i] and nd >= 6):
                 st, low, day1, since = '조정 중', L[i], None, T[i]
-                ev.append([T[i], '조정', f'고점 대비 −{(1 - C[i] / hi) * 100:.1f}%'])
+                ev.append([T[i], '조정', f'고점 대비 −{(1 - C[i] / hi) * 100:.1f}%' + (f' · 분산일 {nd}회·50일선 아래' if C[i] > hi * (1 - CORR_DD) else '')])
             else:
-                nst = '압력 증가' if (ddn[i] >= 5 or C[i] < ma50[i]) else '상승 확인'
+                nst = '압력 증가' if (nd >= 5 or C[i] < ma50[i]) else '상승 확인'
                 if nst != st:
                     st, since = nst, T[i]
         elif st == '조정 중':
@@ -75,7 +87,7 @@ def market_state(bars):
             k = i - day1 + 1
             g = C[i] / C[i - 1] - 1
             if k >= 4 and g >= FTD_GAIN and (not hasv or V[i] > V[i - 1]):
-                st, hi, ftd, since = '상승 확인', C[i], T[i], T[i]
+                st, hi, ftd, since, fi = '상승 확인', C[i], T[i], T[i], i
                 ev.append([T[i], '확인일', f'반등 {k}일째 +{g * 100:.1f}%'])
     k = (n - day1) if st == '반등 시도' and day1 is not None else None
     peak = max(C[-63:])
@@ -262,7 +274,7 @@ def find_base(W, end, bear=False):
         m = max(range(b1, b2 + 1), key=lambda x: W[x]['h']) if b1 is not None else None
         if (b1 is not None and W[b2]['l'] <= W[b1]['l'] * 1.01 and W[b1]['l'] <= L * 1.06 and m is not None
                 and W[m]['h'] >= L + 0.4 * rng and b2 - b1 >= 3):
-            res = {'k': '이중 바닥', 'pv': W[m]['h'],
+            res = {'k': '이중 바닥', 'pv': W[m]['h'], 'b2': b2,
                    'ck': [['두 번째 저점이 첫 저점과 같거나 살짝 아래', True], ['가운데 고점 = 피벗', True]]}
             # 이중 바닥 손잡이(책 p139): 오른쪽이 가운데 고점 근처(−5%~+2%)까지 오른 뒤 눌림 → 피벗 = 손잡이 고점
             r2 = max(range(b2, end + 1), key=lambda x: W[x]['h'])
@@ -308,6 +320,27 @@ def find_base(W, end, bear=False):
     return res
 
 
+def _attempts(bars, C, W, bs):
+    """이중 바닥: 두 번째 저점 뒤 피벗(가운데 고점) 돌파 시도를 처음부터 차례로 봄(12/25 — 이미 피벗 위인 종목의 돌파일이
+    최근 주로 늦게 찍히던 것). 시도 = 종가 피벗 위 첫날, 실패 = 그 뒤 종가 −3% 아래 또는 저가 −8%.
+    반환 (진행 중 돌파일 번호, 마지막 실패한 돌파일 번호)"""
+    pv, w = bs['pv'], W[bs['b2']]
+    z = min(range(w['i0'], w['i1'] + 1), key=lambda i: bars[i]['low'])
+    bd = bad = None
+    for i in range(z + 1, len(C)):
+        if bd is None:
+            if C[i] > pv:
+                bd = i
+        elif C[i] < pv * 0.97 or bars[i]['low'] <= pv * 0.92:
+            bd, bad = None, bd
+    return bd, bad
+
+
+def halted(bars):
+    """거래정지로 봄: 최근 5거래일 거래량이 모두 0"""
+    return len(bars) >= 5 and all(not (b.get('volume') or 0) for b in bars[-5:])
+
+
 def base_now(bars, bear=False):
     """현재 바닥 패턴과 상태. 최근 8주 안에 피벗을 돌파했으면 그 바닥 기준으로 돌파·매수 구간·확장·실패를 판정."""
     W = weekly(bars)
@@ -317,17 +350,26 @@ def base_now(bars, bear=False):
     C = [b['close'] for b in bars]; V = [b.get('volume') or 0 for b in bars]
     av50 = sma(V, 50)
     c = C[-1]
-    cand = None
+    cand, bad = None, None
     for back in range(0, 9):
         e = n - 1 - back
         bs = find_base(W, e if back == 0 else e, bear)
         if not bs:
             continue
+        if bs.get('b2') is not None:
+            bd, bad = _attempts(bars, C, W, bs)
+            i8 = W[n - 9]['i0']                              # 최근 8주
+            if bd is not None:
+                if bd < i8:
+                    return None                              # 돌파한 지 8주 넘음 = 지금 바닥 패턴 아님
+                cand = (bs, bd); break
+            if bad is not None and bad >= i8:
+                cand = (bs, bad); break
         if back == 0 and c < bs['pv']:
             cand = (bs, None); break
         # back 주 전에 끝난 바닥: 그 뒤 피벗 돌파한 날 찾기
         i0 = W[e]['i1'] + 1 if back else None
-        if back and i0 < len(C):
+        if back and bs.get('b2') is None and i0 < len(C):    # 이중 바닥은 위 돌파 시도 판정만 씀
             bd = next((i for i in range(i0, len(C)) if C[i] > bs['pv']), None)
             if bd is not None:
                 cand = (bs, bd); break
@@ -347,12 +389,13 @@ def base_now(bars, bear=False):
         out['bd'], out['bv'] = bars[bd]['time'], (round((vr - 1) * 100) if vr else None)
         out['ck'] = out['ck'] + [[f'돌파 거래량 {"+" if vr and vr >= 1 else ""}{out["bv"]}% (기준 +40%↑)', bool(vr and vr >= BRK_VOL)]]
         low_after = min(b['low'] for b in bars[bd:])
-        if low_after <= pv * 0.92 or c < pv * 0.97:
+        if low_after <= pv * 0.92 or c < pv * 0.97 or bs.get('b2') is not None and bd == bad:
             out['st'] = '돌파 실패'
         elif c <= pv * 1.05:
             out['st'] = '매수 구간'
         else:
             out['st'] = f'확장 +{(c / pv - 1) * 100:.0f}%'
+        out['ok'] = int(bool(vr and vr >= BRK_VOL and bs['ck'][0][1]))   # 매수 조건: 돌파 거래량 +40%↑ · 이전 상승 기준
     return out
 
 
@@ -420,15 +463,17 @@ def breadth(series):
 
 
 # ---------- 5) 종목 5묶음 · 시계열 기록 · 성과 분석 ----------
-GROUPS = [('B', '① 매수 구간'), ('N', '② 피벗 근접'), ('R', '③ 최근 바닥돌파'), ('S', '④ RS 주도주'), ('W', '⑤ 경고')]
+GROUPS = [('B', '① 매수 구간'), ('M', '①△ 조건 미달'), ('N', '② 피벗 근접'), ('R', '③ 최근 바닥돌파'), ('S', '④ RS 주도주'), ('W', '⑤ 경고')]
 WARN = ('최후고점', '50일↓', '반등실패')
 
 
-def letters(st, gap, oskey, rs, up):
-    """묶음 글자: B 매수 구간 · N 피벗 근접(형성 중, 5% 이내) · R 최근 10일 바닥돌파 · S RS 90↑·상승 추세 · W 경고"""
+def letters(st, gap, oskey, rs, up, ok=True, halt=False):
+    """묶음 글자: B 매수 구간(돌파 거래량 +40%↑·이전 상승 기준 충족) · M 매수 구간인데 그 조건 미달 · N 피벗 근접(형성 중, 5% 이내) · R 최근 10일 바닥돌파 · S RS 90↑·상승 추세 · W 경고"""
+    if halt:                                                 # 거래정지 종목은 묶음에 넣지 않음
+        return ''
     g = ''
     if st == '매수 구간':
-        g += 'B'
+        g += 'B' if ok else 'M'
     if st == '형성 중' and gap is not None and gap <= 5:
         g += 'N'
     if oskey == '바닥돌파':
@@ -441,11 +486,12 @@ def letters(st, gap, oskey, rs, up):
 
 
 def day_state(b, C, adx, dr, osg, i, bear):
-    """i 번째 날 기준 상태(과거 다시 계산용): (패턴 상태, 피벗까지 %, 최근 10일 마지막 오닐 신호, RS 원점수, 상승 추세)"""
+    """i 번째 날 기준 상태(과거 다시 계산용): (패턴 상태, 피벗까지 %, 최근 10일 마지막 오닐 신호, RS 원점수, 상승 추세, 매수 조건 충족, 거래정지)"""
     pat = base_now(b[:i + 1], bear)
     ks = [k for j, k in osg if i - 9 <= j <= i]
     up = adx[i] is not None and adx[i] >= 20 and dr[i] > 0
-    return (pat['st'] if pat else None, pat.get('gap') if pat else None, ks[-1] if ks else None, rs_raw(C[:i + 1]), up)
+    return (pat['st'] if pat else None, pat.get('gap') if pat else None, ks[-1] if ks else None, rs_raw(C[:i + 1]), up,
+            bool(pat and pat.get('ok')), halted(b[:i + 1]))
 
 
 def group_stats(H, closes, tix, horizons=(3, 5, 10, 20)):

@@ -47,7 +47,7 @@ select.tab{padding:6px 8px}
 .dist span{display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;white-space:nowrap;overflow:hidden}
 .tw{overflow:auto;max-height:70vh;border:1px solid #1d2028;border-radius:6px}
 table{border-collapse:collapse;font-size:12.5px;width:100%;min-width:720px}
-.og{margin:14px 0 4px;font-size:14px;color:#e8eaed}.og small{color:#7d8592;font-weight:400}.ocards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;max-width:1200px}.ocard{background:#151922;border:1px solid #232937;border-radius:8px;padding:8px 12px}.ocard b.st{font-size:16px}.osw{display:flex;gap:6px;margin:4px 0 8px}.otw{overflow-x:auto;max-width:1200px}
+.og{margin:14px 0 4px;font-size:14px;color:#e8eaed}.osw .tab{white-space:nowrap;flex:none}.omore{margin:4px 0 8px}.onm th:first-child,.onm td:first-child{position:sticky;left:0;z-index:1;background:#0f1115;max-width:46vw;overflow:hidden;text-overflow:ellipsis}.og small{color:#7d8592;font-weight:400}.ocards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;max-width:1200px}.ocard{background:#151922;border:1px solid #232937;border-radius:8px;padding:8px 12px}.ocard b.st{font-size:16px}.osw{display:flex;gap:6px;margin:4px 0 8px}.otw{overflow-x:auto;max-width:1200px}
 th,td{padding:6px 8px;border-bottom:1px solid #1d2028;text-align:right;white-space:nowrap}
 th{position:sticky;top:0;background:#161a21;color:#9aa1ad;font-weight:500;cursor:pointer}
 td:first-child,th:first-child{text-align:left}
@@ -360,7 +360,7 @@ const wvNice=it=>(it.wv||[]).map(([d,l])=>{const p=String(l).split('-').map(ukey
 function drawWatch(){const el=document.getElementById('wbody');if(!el)return;if(!U.length){el.textContent='불러오는 중…';return}
   const ids=wList(),M=new Map(U.map(it=>[it.id,it])),l0=ids.map(id=>M.get(id)).filter(Boolean);
   if(!l0.length){el.innerHTML='관심종목이 없습니다. 종목 차트 위 이름 왼쪽 <b>☆</b> 를 누르면 여기에 모입니다(이 기기에 저장).';return}
-  const GN={B:'①',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'';
+  const GN={B:'①',M:'①△',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'';
   const C={n:['종목',it=>`${it.n} <small class="muted">${it.id.split(':')[1].replace(/^(KR|US)\d+$/,'')}</small>`,it=>it.n],
     s:['섹터',it=>it.s||'',it=>it.s||null],c:['종가',it=>fmtP(it.c),it=>it.c],ch:['등락',it=>pc(it.ch),it=>it.ch],
     r20:['20일',it=>pc(it.r20),it=>it.r20],r60:['60일',it=>pc(it.r60),it=>it.r60],rg:['국면',it=>rgBadge(it.rg),it=>ssK.rg(it.rg)],
@@ -493,7 +493,7 @@ function drawHome(){if(!U.length)return;const ix=U.filter(it=>it.id.startsWith('
 // ---------- 일일 검증 ----------
 // ---------- 오닐 주목 항목 (한국장·미국장 / 지수·ETF·종목) — 빌드(oneil.py) 결과 표시만 ----------
 let OMK=localStorage.getItem('omk')||'KR';
-const OSORT={};
+const OSORT={},OMORE={};
 function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(!U.length){el.textContent='불러오는 중…';return}
   const mk=OMK,M=MKT[mk]||{},g=mk==='KR'?'한국':'미국',V_=VAL?.stats?.[mk]?.sig||{};
   const stc=st=>st==='상승 확인'?'#7fdca8':st==='조정 중'?'#ff8a80':'#ffd54f';
@@ -503,7 +503,8 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
   const vb=k=>V_[k]?` <span class="${VCLS[V_[k].v]||''}" title="2년 검증 판정">${V_[k].v}</span>`:'';
   const pkTxt=it=>it.pk?`${it.pk[0]}`:'<span class="muted">-</span>';
   const stTxt=it=>!it.pk?'':it.pk[1]==='형성 중'?`형성 중 <small class="muted">(피벗까지 ${it.pk[2]}%)</small>`:`${it.pk[1]}`;
-  const row=(it,cols)=>`<tr onclick="go('${it.id}')"><td>${it.n} <small class="muted">${it.id.split(':')[1]}</small></td>${cols.map(c=>`<td>${c(it)}</td>`).join('')}</tr>`;
+  const giOf=(it,tn)=>it.gi&&(it.gi[tn]||Object.values(it.gi)[0]);   // 편입 = 그 표의 묶음 기준
+  const row=(it,cols,tn)=>`<tr onclick="go('${it.id}')"><td>${it.n} <small class="muted">${it.id.split(':')[1]}</small></td>${cols.map(c=>`<td>${c(it,tn)}</td>`).join('')}</tr>`;
   const C_={sec:['섹터',it=>it.s||''],c:['종가',it=>fmtP(it.c)],ch:['등락',it=>pc(it.ch)],rs:['RS',it=>it.rs?`<b style="color:${it.rs>=80?'#7fdca8':it.rs<40?'#ff8a80':'#e8eaed'}">${it.rs}</b>`:'-'],
     pk:['패턴',pkTxt],st:['상태',stTxt],pv:['피벗(대비)',it=>it.pk?`${fmtP(it.pk[4])} <small class="muted">${it.pk[5]>=0?'+':''}${it.pk[5]}%</small>`:''],stg:['바닥',it=>it.pk?`<span style="color:${it.pk[3]>=3?'#ff8a80':'#e8eaed'}">${it.pk[3]}번째</span>`:''],
     os:['최근 오닐 신호',it=>it.osl?`${it.osl[1]}${vb(it.osl[1])} <small class="muted">${it.osl[0].slice(5)}</small>`:''],rg:['국면',it=>rgBadge(it.rg)],
@@ -511,28 +512,30 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
   // 머리글 누르기 = 정렬(처음 → 반대 → 기본), 파동 = 1·2·3·4·5·A·B·C 순(같은 파동 안 = 연장 하위 순, 확정 ✓ 먼저)
   const WO='12345ABCDEWXYZ',wvK=it=>{if(!it.wst)return null;const p=String(it.wst[0]).replace(/[^0-9A-Z-]/g,'').split('-').map(x=>WO.indexOf(x));return (p[0]+1)*1000+(p.length>1?(p[1]+2)*10:0)+(it.wst[2]?0:1)};
   const SV={sec:it=>it.s||null,c:it=>it.c,ch:it=>it.ch,rs:it=>it.rs||null,pk:it=>it.pk?.[0]||null,st:it=>it.pk?.[1]||null,pv:it=>it.pk?.[5],stg:it=>it.pk?.[3],
-    gi:it=>{const x=it.gi&&Object.values(it.gi)[0];return x?x[1]:null},g3:it=>it.grp||null,c3:it=>it.c3,wv:wvK,os:it=>it.osl?.[0]||null,rg:it=>it.rg||null,ms:it=>it.ms?.st||null,dd:it=>it.dd,n:it=>it.n};
+    gi:(it,tn)=>{const x=giOf(it,tn);return x?x[1]:null},bv:it=>it.pk?.[6],g3:it=>it.grp||null,c3:it=>it.c3,wv:wvK,os:it=>it.osl?.[0]||null,rg:it=>it.rg||null,ms:it=>it.ms?.st||null,dd:it=>it.dd,n:it=>it.n};
   const ASC={wv:1,sec:1,pk:1,st:1,g3:1,rg:1,ms:1,n:1};
   const srt=(list,tn)=>{const o=OSORT[mk+tn];if(!o)return list;const [k,d]=o,f=SV[k];
-    return [...list].sort((a,b)=>{const x=f(a),y=f(b);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})};
+    return [...list].sort((a,b)=>{const x=f(a,tn),y=f(b,tn);if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;return (typeof x==='string'?x.localeCompare(y,'ko'):x-y)*d})};
   const th=(tn,k,t)=>{const o=OSORT[mk+tn],on=o&&o[0]===k;return `<th class="osort" data-t="${tn}" data-k="${k}" style="cursor:pointer;white-space:nowrap">${t}${on?(o[1]>0?' ▲':' ▼'):''}</th>`};
-  const tbl=(list,keys,lim=30,tn='')=>list.length?`<div class="otw"><table><thead><tr>${th(tn,'n','이름')}${keys.map(k=>th(tn,k,C_[k][0])).join('')}</tr></thead><tbody>${srt(list,tn).slice(0,lim).map(it=>row(it,keys.map(k=>C_[k][1]))).join('')}</tbody></table></div>${list.length>lim?`<div class="muted">외 ${list.length-lim}개</div>`:''}`:'<div class="muted">해당 없음</div>';
+  const tbl=(list,keys,lim=30,tn='')=>list.length?`<div class="otw onm"><table><thead><tr>${th(tn,'n','이름')}${keys.map(k=>th(tn,k,C_[k][0])).join('')}</tr></thead><tbody>${srt(list,tn).slice(0,OMORE[mk+tn]?1e9:lim).map(it=>row(it,keys.map(k=>C_[k][1]),tn)).join('')}</tbody></table></div>${list.length>lim?`<button class="tab omore" data-t="${tn}">${OMORE[mk+tn]?'접기':`더 보기 (${list.length-lim}개)`}</button>`:''}`:'<div class="muted">해당 없음</div>';
   const byRS=(a,b)=>(b.rs||0)-(a.rs||0);
   const ixs=U.filter(it=>it.id.startsWith('IX:')&&it.g===g);
   const etf=U.filter(it=>it.id.startsWith(mk+':')&&it.m==='ETF').sort(byRS);
   const st=U.filter(it=>it.id.startsWith(mk+':')&&it.m!=='ETF');
-  const GN={B:'①',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]).join(''):'없음';
+  const GN={B:'①',M:'①△',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'없음';
   const inG=g=>it=>(it.grp||'').includes(g);
-  const G=[['B','① 매수 구간','피벗 돌파 뒤 +5% 이내 · 손절 −8%',st.filter(inG('B')).sort(byRS)],
+  const G=[['B','① 매수 구간','피벗 돌파 뒤 +5% 이내 · 돌파 거래량 +40%↑ · 이전 상승 기준 충족 · 손절 −8%',st.filter(inG('B')).sort(byRS)],
+    ['M','①△ 매수 구간 · 조건 미달','피벗 돌파 뒤 +5% 이내지만 돌파 거래량(+40%↑) 또는 이전 상승(30%↑, 평평한 바닥·정방형 20%↑)이 모자람',st.filter(inG('M')).sort(byRS)],
     ['N','② 피벗 근접','바닥 형성 중, 피벗까지 5% 이내 — 돌파 + 거래량 +40%↑ 대기',st.filter(inG('N')).sort((a,b)=>(a.pk?.[2]??99)-(b.pk?.[2]??99))],
     ['R','③ 최근 바닥돌파','최근 10거래일 ◆바닥돌파 신호',st.filter(inG('R')).sort(byRS)],
     ['S','④ RS 주도주','RS 90↑ · 상승 추세 — 하락장에서 버티는 다음 주도주 후보',st.filter(inG('S')).sort(byRS)],
     ['W','⑤ 경고','돌파 실패 · 최근 10일 최후고점·50일↓·반등실패',st.filter(inG('W')).sort(byRS)]];
-  C_.gi=['편입(경과·편입 후)',it=>{const x=it.gi&&Object.values(it.gi)[0];return x?`${x[3]?'이전부터':x[0].slice(5)} · ${x[1]}일 · ${x[2]!=null?pc(x[2]):'-'}`:''}];
+  C_.gi=['편입(경과·편입 후)',(it,tn)=>{const x=giOf(it,tn);return x?`${x[3]?'이전부터':x[0].slice(5)} · ${x[1]}일 · ${x[2]!=null?pc(x[2]):'-'}`:''}];
   C_.g3=['3일 전→지금',it=>it.g3==null?'<span class="muted">-</span>':it.g3===it.grp?`<span class="muted">${gtxt(it.grp)} 유지</span>`:`${gtxt(it.g3)} → <b>${gtxt(it.grp)}</b>`];
   C_.c3=['3일 %',it=>it.c3!=null?pc(it.c3):''];
   C_.wv=['파동(3일)',it=>it.wst?`${it.wst[0]} ${it.wst[2]?'<span class="g" title="3영업일 유지">✓</span>':`<span class="y" title="확정 전">△${it.wst[3]?` (전 ${it.wst[3]})`:''}</span>`}`:''];
-  const SK=['sec','c','ch','rs','pk','st','pv','stg','gi','g3','c3','wv','os','rg'];
+  C_.bv=['돌파 거래량·이전 상승',it=>!it.pk||it.pk[6]==null?'<span class="muted">-</span>':`<span class="${it.pk[6]>=40?'g':'y'}">${it.pk[6]>=0?'+':''}${it.pk[6]}%</span> · ${it.pk[8]?'<span class="g">✓</span>':'<span class="y">✕</span>'}`];
+  const SK=['sec','c','ch','rs','pk','st','pv','bv','stg','gi','g3','c3','wv','os','rg'];
   const GS=M.grp,gs=GS?.g||{};
   const fcell=(x,w)=>x?`<td>${x[0]>=0?'+':''}${x[0]}% <small class="muted">${w?'하락':'적중'} ${x[1]}% · 기준 대비 ${x[3]!=null?(x[3]>=0?'+':'')+x[3]+'%p':'-'}</small></td>`:'<td class="muted">-</td>';
   const perf=GS?`<h3 class="og" style="font-size:13px">묶음 성과 <small>${GS.from?GS.from.slice(5):''}~ ${GS.days}영업일 기록 · 새로 편입된 날 종가 기준 이후 수익률(⑤는 하락 적중) · 시장 기준(전 종목 평균) 3일 ${GS.base?.[3]??'-'}% · 20일 ${GS.base?.[20]??'-'}%</small></h3>
@@ -547,6 +550,7 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
     <h3 class="og">ETF <small>${etf.length}개 · RS = ETF끼리 백분위</small></h3>${etf.length?tbl(etf.filter(it=>it.pk||it.osl||(it.rs||0)>=70),SK,30,'etf'):`<div class="muted">${mk==='KR'?'국내 ETF는 수집 목록에 없음':'ETF 자료 없음'}</div>`}
     <h3 class="og">종목 <small>${st.length}개 중 · 파동 ✓ = 라벨·시작일 3영업일 유지(확정), △ = 확정 전</small></h3>${perf}${G.map(([g,t,d,l])=>`<h3 class="og" style="font-size:13px">${t} <small>${l.length}개 · ${d}</small></h3>${chgTxt(g)}${tbl(l,SK,30,g)}`).join('')}`;
   el.querySelectorAll('.osw .tab').forEach(b=>b.onclick=()=>{OMK=b.dataset.m;localStorage.setItem('omk',OMK);drawOneil()});
+  el.querySelectorAll('.omore').forEach(b=>b.onclick=()=>{const k=mk+b.dataset.t;OMORE[k]=!OMORE[k];const y=scrollY;drawOneil();scrollTo(0,y)});
   el.querySelectorAll('th.osort').forEach(h=>h.onclick=()=>{const id=mk+h.dataset.t,k=h.dataset.k,o=OSORT[id],a=ASC[k]?1:-1;
     OSORT[id]=!o||o[0]!==k?[k,a]:o[1]===a?[k,-a]:null;const y=scrollY;drawOneil();scrollTo(0,y)});}
 const CPK=['ABCD','가틀리','뱃','버터플라이','크랩','사이퍼','쓰리드라이브','헤드앤숄더','삼각형'].flatMap(k=>[k+'↑',k+'↓']);
@@ -1372,7 +1376,7 @@ function tsum(){const el=document.getElementById('tsum');if(!el)return;const N=b
       :PT.st==='돌파 실패'?'돌파 실패(피벗 아래 복귀) — 정리·관망':'피벗 +5% 넘게 올라 추격 매수 자제';
     act.push(`[오닐] ${pa}`)}
   else if(!isIX&&!isSEC&&mk)now.push('패턴 없음');
-  if(it.grp){const GN={B:'① 매수 구간',N:'② 피벗 근접',R:'③ 최근 바닥돌파',S:'④ RS 주도주',W:'⑤ 경고'};
+  if(it.grp){const GN={B:'① 매수 구간',M:'①△ 매수 구간(조건 미달)',N:'② 피벗 근접',R:'③ 최근 바닥돌파',S:'④ RS 주도주',W:'⑤ 경고'};
     now.push('오닐 묶음 '+[...it.grp].map(g=>{const x=it.gi?.[g];return `<b>${GN[g]}</b>${x?`(${x[3]?'기록 시작 전부터':x[0].slice(5)+' 편입'} · ${x[1]}영업일째${x[2]!=null?` · 편입 후 ${x[2]>=0?'+':''}${x[2]}%`:''})`:''}`}).join(', ')+(it.g3!=null&&it.g3!==it.grp?` <small>(3영업일 전: ${it.g3?[...it.g3].map(g=>GN[g]).join(', '):'없음'})</small>`:''))}
   if(isSEC&&it.ss){const z=it.ss;now.push(`섹터 RS <b>${it.rs??'-'}</b> · 소속 ${z.n}종목 중 바닥 형성 ${z.base}·돌파 ${z.brk}·실패 ${z.fail}·RS80↑ ${z.rs80}`);
     if(z.lead?.length)act.push('선도 '+z.lead.map(([lid,n,rs,pk])=>`<a class="lk" onclick="go('${lid}')">${n}</a>(RS ${rs}${pk?`·${pk[0]} ${pk[1]}`:''})`).join(', '))}
