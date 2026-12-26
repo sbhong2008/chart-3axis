@@ -1105,7 +1105,8 @@ def main():
                     GB[it['id']] = (b, r, osg)
             if mk in ('KR', 'US') and oneil.halted(b):
                 HALT.add(it['id'])
-            pat = oneil.base_now(b, bear[omk])
+            ixk = {'KOSPI': 'KS11', 'KOSDAQ': 'KQ11', 'S&P500': 'GSPC', 'NASDAQ': 'IXIC'}.get(it['m'])   # 지수 조정의 n배 점검용(종목만)
+            pat = oneil.base_now(b, bear[omk], bars.get(f'IX:{ixk}') if ixk else None)
             if pat:
                 extra['pat'] = pat
                 c_ = b[-1]['close']

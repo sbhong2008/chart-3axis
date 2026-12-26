@@ -11,9 +11,13 @@ import math
 
 FTD_GAIN = 0.0125          # 반등 확인일 최소 상승률
 CORR_DD = 0.08             # 조정 판정: 상승 이후 고점 대비 하락폭
-RULE_V = 3                 # 묶음 규칙 버전(바뀌면 옛 묶음 기록을 버리고 최근 40영업일을 새 규칙으로 다시 계산)
+RULE_V = 4                 # 묶음 규칙 버전(바뀌면 옛 묶음 기록을 버리고 최근 40영업일을 새 규칙으로 다시 계산)
 PV_FAIL = 0.95             # 돌파 뒤 종가가 피벗 −5% 아래면 돌파 실패(사용자 12/25), 피벗~−5% = '피벗 아래'(② 피벗 근접)
 BRK_VOL = 1.4              # 돌파 거래량: 50일 평균의 1.4배(+40%)
+HND_GAP = 0.10             # 손잡이 고점은 전고점(컵 왼쪽 고점)보다 5~10% 낮음(사용자 12/26 메모) — 10% 이내까지 손잡이 달린 컵
+HND_DAYS = 5               # 손잡이 최소 기간 1주(메모 '1~2주') — 그 전의 추세선 위 종가는 돌파로 안 봄
+IX_CORR = 0.08             # 시장의 정상 조정 −8~−12%(사용자 12/26 메모) — 지수가 이만큼 빠졌을 때만 배수를 봄
+IX_MULT = 2.5              # 성장주 조정 = 지수의 1.5~2.5배가 일반적, 2.5배 넘으면 주의(같은 메모)
 
 
 def sma(x, n):
@@ -181,11 +185,12 @@ def _handle(W, r, end, L, rng, dmax=0.15):
     hl = min(lows)
     hdep = 1 - hl / W[r]['h']
     hx = r + 1 + lows.index(hl)
-    m10 = _ma10(W, hx)
+    # 손잡이는 10주선 위(사용자 12/26 필수 조건): 손잡이 모든 주의 저가 ≥ 그 주 10주선, 10주선을 못 구하면 불인정
+    ma = all((m := _ma10(W, x)) is not None and W[x]['l'] >= m for x in range(r + 1, end + 1))
     wedge = hd >= 2 and lows.index(hl) == 0 and all(lows[i] >= lows[i - 1] for i in range(1, len(lows)))
-    hv = sum(W[x]['v'] for x in range(r + 1, end + 1)) / hd
-    return {'hd': hd, 'hdep': hdep, 'upper': hl > L + rng / 2, 'ma': m10 is None or hl >= m10 * 0.98,
-            'wedge': wedge, 'hv': hv, 'ok': hdep <= dmax and hl > L + rng / 2}
+    hv = W[hx]['v'] / (W[hx]['i1'] - W[hx]['i0'] + 1)        # 손잡이 저점 주의 하루 평균 거래량(마름 = 저점에서, 12/26 메모)
+    return {'hd': hd, 'hdep': hdep, 'upper': hl > L + rng / 2, 'ma': ma,
+            'wedge': wedge, 'hv': hv, 'ok': hdep <= dmax and hl > L + rng / 2 and ma}
 
 
 def _ascending(W, end):
@@ -241,7 +246,7 @@ def find_base(W, end, bear=False):
     pre = min(W[x]['l'] for x in range(max(0, p - 26), p + 1))
     up = H / pre - 1 if pre else 0
     b = min(range(p, end + 1), key=lambda x: W[x]['l'])
-    vb = sum(W[x]['v'] for x in range(p, end + 1)) / weeks
+    vb = sum(W[x]['v'] for x in range(p, end + 1)) / (W[end]['i1'] - W[p]['i0'] + 1)     # 바닥 전체 하루 평균(주 중간이어도 같은 잣대)
     dmax = 0.50 if bear else 0.33
     hmax = 0.20 if bear else 0.15
     ck = [[f'이전 상승 +{up * 100:.0f}% (기준 30%↑)', up >= 0.30]]
@@ -285,16 +290,17 @@ def find_base(W, end, bear=False):
                        'ck': [['두 번째 저점이 첫 저점과 같거나 살짝 아래', True], ['손잡이 고점 = 피벗', True],
                               [f'손잡이 {hh["hd"]}주 · −{hh["hdep"] * 100:.0f}% (기준 1~2주↑ · {hmax * 100:.0f}% 이내)', True],
                               ['손잡이 흘러내림(쐐기형 아님)', not hh['wedge']], ['손잡이 10주선 위', hh['ma']],
-                              ['손잡이 거래량 감소', hh['hv'] < vb]]}
-        elif rec >= 0.85:
+                              ['손잡이 저점 거래량 마름', hh['hv'] < vb]]}
+        elif rec >= 0.85 or W[r]['h'] >= H * (1 - HND_GAP):
             hh = _handle(W, r, end, L, rng, hmax)
-            if hh and hh['ok']:
-                res = {'k': '손잡이 달린 컵', 'pv': W[r]['h'], 'hs': r + 1,
+            if hh and hh['ok'] and r > p:                    # r = p 면 컵이 없음(전고점 주 자체가 최저·최고)
+                res = {'k': '손잡이 달린 컵', 'pv': W[r]['h'], 'hs': r + 1, 'r': r,
                        'ck': [['U자 바닥(V자 아님)', ushape], [f'손잡이 {hh["hd"]}주 (기준 1~2주↑)', True],
+                              [f'손잡이 고점 전고점 −{(1 - W[r]["h"] / H) * 100:.0f}% (기준 5~10% 낮음)', W[r]['h'] >= H * (1 - HND_GAP)],
                               [f'손잡이 −{hh["hdep"] * 100:.0f}% (기준 강세장 10~15%{", 약세장 20%" if bear else ""} 이내)', True],
                               ['손잡이 위쪽 절반', hh['upper']], ['손잡이 흘러내림(쐐기형 아님)', not hh['wedge']],
-                              ['손잡이 10주선 위', hh['ma']], ['손잡이 거래량 감소', hh['hv'] < vb]]}
-            else:
+                              ['손잡이 10주선 위', hh['ma']], ['손잡이 저점 거래량 마름', hh['hv'] < vb]]}
+            elif rec >= 0.85:
                 res = {'k': '컵(손잡이 전)', 'pv': H, 'ck': [['U자 바닥(V자 아님)', ushape],
                                                            [f'오른쪽 회복 {rec * 100:.0f}%', rec >= 0.85]]}
         if res and (b - p) >= 26 and depth >= 0.30:      # 책 p157 뉴잉글랜드 누클리어: 6개월 넘게 40% 빠진 바닥 = 너무 길고 느슨함
@@ -337,13 +343,54 @@ def _attempts(bars, C, W, bs):
     return bd, bad
 
 
+def _tline(bars, W, bs):
+    """손잡이 달린 컵 매수선(사용자 12/26): 전고점과 손잡이 시작 고점을 이은 추세선 — 상승선이 이 선과 만나는 곳이 매수점.
+    반환 (전고점 날 번호, 손잡이 고점 날 번호, i 번째 날의 선 값 함수)"""
+    a, b = (max(range(W[x]['i0'], W[x]['i1'] + 1), key=lambda i: bars[i]['high']) for x in (bs['p'], bs['r']))
+    ha, hb = bars[a]['high'], bars[b]['high']
+    return a, b, lambda i: ha + (hb - ha) * (i - a) / (b - a)
+
+
+def _line_attempts(bars, C, W, bs):
+    """추세선 돌파 시도를 차례로 봄: 시작 = 손잡이 1주 뒤 종가가 선 위인 첫날, 실패 = 종가 −5% 아래 또는 저가 −8%(돌파한 날의 선 값 기준).
+    반환 (진행 중 돌파일, 마지막 실패한 돌파일)"""
+    _, b, ln = _tline(bars, W, bs)
+    bd = bad = None
+    for i in range(b + HND_DAYS, len(C)):
+        if bd is None:
+            if C[i] > ln(i):
+                bd = i
+        elif C[i] < ln(bd) * PV_FAIL or bars[i]['low'] <= ln(bd) * 0.92:
+            bd, bad = None, bd
+    return bd, bad
+
+
+def _dry(bars, V, av50, b, end):
+    """상승 직전 거래량 마름(사용자 12/26): 손잡이(b 다음 날~end) 최저가 날 앞뒤 하루씩(3일) 평균 거래량 ÷ 50일 평균. 1 미만 = 마름"""
+    if end <= b:
+        return None
+    z = min(range(b + 1, end + 1), key=lambda i: bars[i]['low'])
+    v = V[max(b + 1, z - 1):min(end, z + 1) + 1]
+    return sum(v) / len(v) / av50[z] if av50[z] else None
+
+
 def halted(bars):
     """거래정지로 봄: 최근 5거래일 거래량이 모두 0"""
     return len(bars) >= 5 and all(not (b.get('volume') or 0) for b in bars[-5:])
 
 
-def base_now(bars, bear=False):
-    """현재 바닥 패턴과 상태. 최근 8주 안에 피벗을 돌파했으면 그 바닥 기준으로 돌파·매수 구간·확장·실패를 판정."""
+def _ix_mult(ix, s, e, depth):
+    """바닥 깊이 ÷ 같은 기간(s~e) 지수 종가 최대 하락폭 → (배수, 지수 하락폭). 지수 조정이 8% 미만이면 None"""
+    hi = dd = 0
+    for b in ix:
+        if s <= b['time'] <= e:
+            hi = max(hi, b['close'])
+            dd = max(dd, 1 - b['close'] / hi)
+    return (depth / dd, dd) if dd >= IX_CORR else None
+
+
+def base_now(bars, bear=False, ix=None):
+    """ix = 비교할 지수 일봉(있으면 '지수 조정의 n배' 점검을 더함). 현재 바닥 패턴과 상태. 최근 8주 안에 피벗을 돌파했으면 그 바닥 기준으로 돌파·매수 구간·확장·실패를 판정."""
     W = weekly(bars)
     n = len(W)
     if n < 20:
@@ -352,14 +399,28 @@ def base_now(bars, bear=False):
     av50 = sma(V, 50)
     c = C[-1]
     cand, bad = None, None
-    for back in range(0, 9):
+    i8 = W[n - 9]['i0']                                      # 최근 8주
+    BS = [find_base(W, n - 1 - back, bear) for back in range(9)]
+    if BS[0] is None or BS[0]['k'] in ('손잡이 달린 컵', '컵(손잡이 전)'):
+        # 추세선을 이미 돌파해 오른 컵은 오른쪽 고점이 새로 잡혀 '손잡이 전'으로 되돌아가므로, 최근 8주 안 진행 중 돌파를 먼저 찾음
+        for bs in BS:
+            if bs and bs.get('r') is not None:
+                bd = _line_attempts(bars, C, W, bs)[0]
+                if bd is not None and bd >= i8:
+                    cand = (bs, bd); break
+    for back, bs in enumerate(BS if not cand else []):
         e = n - 1 - back
-        bs = find_base(W, e if back == 0 else e, bear)
         if not bs:
+            continue
+        if bs.get('r') is not None:                          # 손잡이 달린 컵: 추세선 기준(진행 중 돌파는 위에서 찾음)
+            bd, bad = _line_attempts(bars, C, W, bs)
+            if bd is None and bad is not None and bad >= i8:
+                cand = (bs, bad); break
+            if back == 0 and bd is None:
+                cand = (bs, None); break
             continue
         if bs.get('b2') is not None:
             bd, bad = _attempts(bars, C, W, bs)
-            i8 = W[n - 9]['i0']                              # 최근 8주
             if bd is not None:
                 if bd < i8:
                     return None                              # 돌파한 지 8주 넘음 = 지금 바닥 패턴 아님
@@ -377,9 +438,22 @@ def base_now(bars, bear=False):
     if not cand:
         return None
     bs, bd = cand
-    pv = bs['pv']
+    pv, dry, tl = bs['pv'], None, None
+    if bs.get('r') is not None:                              # 매수점 = 돌파한 날(형성 중이면 오늘)의 추세선 값
+        a_, b_, ln = _tline(bars, W, bs)
+        x = bd if bd is not None else len(C) - 1
+        pv = round(ln(x), 4)
+        dry = _dry(bars, V, av50, b_, x - 1 if bd is not None else x)
+        tl = [bars[a_]['time'], bars[a_]['high'], bars[b_]['time'], bars[b_]['high'], bars[x]['time'], pv]
+        bs['ck'] = [c_ for c_ in bs['ck'] if c_[0] != '손잡이 저점 거래량 마름'] + \
+            [[f'상승 직전 거래량 마름 {f"평균의 {dry * 100:.0f}%" if dry is not None else "-"} (기준 50일 평균 아래)', dry is not None and dry < 1]]
     out = {'k': bs['k'], 's': bars[W[bs['p']]['i0']]['time'], 'e': bars[W[bs['end']]['i1']]['time'], 'pv': pv,
            'dp': bs['dp'], 'wk': bs['wk'], 'stg': bs['stg'], 'up': bs['up'], 'ck': bs['ck'], 'stop': round(pv * 0.92, 4)}
+    if tl:
+        out['tl'] = tl                                       # 화면 추세선: [전고점 날, 값, 손잡이 고점 날, 값, 매수점 날, 값]
+    im = _ix_mult(ix, out['s'], out['e'], bs['dp'] / 100) if ix else None
+    if im:
+        out['ck'] = out['ck'] + [[f'지수 조정(−{im[1] * 100:.0f}%)의 {im[0]:.1f}배 (기준 2.5배 이내)', im[0] <= IX_MULT]]
     if bs.get('hs') is not None:
         out['hs'] = bars[W[bs['hs']]['i0']]['time']
     if bd is None:
@@ -390,7 +464,7 @@ def base_now(bars, bear=False):
         out['bd'], out['bv'] = bars[bd]['time'], (round((vr - 1) * 100) if vr else None)
         out['ck'] = out['ck'] + [[f'돌파 거래량 {"+" if vr and vr >= 1 else ""}{out["bv"]}% (기준 +40%↑)', bool(vr and vr >= BRK_VOL)]]
         low_after = min(b['low'] for b in bars[bd:])
-        if low_after <= pv * 0.92 or c < pv * PV_FAIL or bs.get('b2') is not None and bd == bad:
+        if low_after <= pv * 0.92 or c < pv * PV_FAIL or (bs.get('b2') is not None or tl) and bd == bad:
             out['st'] = '돌파 실패'
         elif c < pv:                                         # 돌파했다가 피벗 아래(−5% 이내)로 밀림 = 재돌파 대기
             out['st'], out['gap'] = '피벗 아래', round((pv / c - 1) * 100, 1)
@@ -398,7 +472,7 @@ def base_now(bars, bear=False):
             out['st'] = '매수 구간'
         else:
             out['st'] = f'확장 +{(c / pv - 1) * 100:.0f}%'
-        out['ok'] = int(bool(vr and vr >= BRK_VOL and bs['ck'][0][1]))   # 매수 조건: 돌파 거래량 +40%↑ · 이전 상승 기준
+        out['ok'] = int(bool(vr and vr >= BRK_VOL and bs['ck'][0][1] and (not tl or dry is not None and dry < 1)))   # 매수 조건: 돌파 거래량 +40%↑ · 이전 상승 기준 · 손잡이 컵은 상승 직전 거래량 마름
     return out
 
 
@@ -417,6 +491,15 @@ def signals(bars):
     for e in range(20, len(W)):
         bs = find_base(W, e - 1)
         if not bs or (bs['p'], round(bs['pv'], 6)) in seen:
+            continue
+        if bs.get('r') is not None:                          # 손잡이 달린 컵: 추세선을 처음 넘은 날 + 거래량 증가 + 직전 마름
+            _, b_, ln = _tline(bars, W, bs)
+            i = next((x for x in range(b_ + HND_DAYS, W[e]['i1'] + 1) if C[x] > ln(x)), None)
+            if i is not None:
+                seen.add((bs['p'], round(bs['pv'], 6)))
+                dry = _dry(bars, V, av50, b_, i - 1)
+                if i >= W[e]['i0'] and av50[i] and V[i] >= BRK_VOL * av50[i] and dry is not None and dry < 1:
+                    out.append((i, '바닥돌파'))
             continue
         for i in range(W[e]['i0'], W[e]['i1'] + 1):
             if C[i] > bs['pv'] and (i == 0 or C[i - 1] <= bs['pv']) and av50[i] and V[i] >= BRK_VOL * av50[i]:

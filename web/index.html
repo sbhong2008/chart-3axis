@@ -117,7 +117,7 @@ tr.det>td{background:#12161d;white-space:normal;text-align:left;cursor:default}
     <span><i class="sw" style="background:rgb(38,200,140)"></i><i class="sw" style="background:rgb(255,82,82)"></i>거래량 양봉/음봉 (진할수록 평균 대비 큼)</span>
     <span>▲★3/▲2 상승 돌파 · ▲투매 = 하단 이탈+거래량(역발상 매수) · ▼꺾임 = 과열 추세 꺾임 · ▼경고 = 고점 다이버전스 · ■분산 = 고점 대량 매도 · ■매집 = 저점 대량 매수</span>
     <span>차트패턴(검증 대상, 자동 탐지): ABCD·하모닉(가틀리·뱃·버터플라이·크랩)·사이퍼·쓰리 드라이브·헤드앤숄더(↑ = 역)·삼각형 — 연두(상승)·분홍(하락) 점선 = 최근 3개 꼭지, 신호 = 패턴을 알 수 있는 첫날(꼭지 확정·목선·변 이탈), 끝 글자 ✓ 엘리엇 파동 끝과 일치 · △ 부분(한 파동 되돌림 자리) · ✕ 불일치</span>
-    <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
+    <span>오닐(검증 대상): ◆바닥돌파 = 바닥 패턴 피벗을 거래량 +40%↑로 돌파 · ▼50일↓ = 장기 상승 뒤 대량 거래로 50일선 첫 이탈 · ▼반등실패 = 50일선까지 반등했다 밀림 · ●⚡최후고점 = 상승 뒤 최대 주간 상승 + 200일선 50%↑ 이격 · 청록 상자 = 바닥 패턴, 노란 선 = 손잡이 달린 컵의 추세선(전고점–손잡이 시작 고점, 상승선과 만나는 곳 = 매수점), 점선 = 피벗·매수+5%·손절−8%, 하늘색·회색 선 = 50·200일선 · 지수 ▲반등 확인일·■시장 조정</span>
     <span style="color:#ffd54f">흐린 글자 '하위 미분할' = 하위 등급으로 안 나뉜 구간과 다리 수 · 붉은 점선 '규칙 위반' = 엘리엇 원칙(3대 규칙·끝 극점·순서·하위 구성·등급 비례 등, 일 종가) 검사에 걸린 구간(켠 등급만, 마우스 올리기·누르기 = 내용) · 과거 라벨은 이후 가격으로 재계산됨. 그날 신호의 21%만 현재 화면에 남음(63종목 검증) · <b>잠정</b>(점선·흐림) = 라벨 유지 마이너 17·인터미디에이트 13영업일 미만 또는 진행 중 · 점선 가로선 = 진행 중 파동 해석 무효 가격 · ◇ = 차트패턴 꼭지</span>
     <span>엘리엇 파동(끝점 표기 · 상승 5개 → 상위 1개, 조정 3개 → 상위 1개 · 매 빌드 재계산 · 맨 오른쪽 글자 = 진행 중 파동): <span id="degsel"></span></span>
     <span>조짐(오닐): <i class="sw" style="background:#ffd600"></i>노랑·■처닝 = 상승 고점권에서 1~3일 거래량 증가인데 가격 제자리(−1~+0.5%) · <i class="sw" style="background:#ff9800"></i>주황 = 분산일(0.2%↓ 하락 + 전일보다 거래 많음, 처닝 중이면 진주황) · <i class="sw" style="background:#ff1744"></i>빨강·▼대분산 = 처닝 뒤 10일 안 장중 신고가인데 전일보다 낮게 마감(대규모 분산) · ■분산일5 = 4주 안 분산일 5회 · 헤더 '분산일 n/4주' 3회↑ 노랑(보유 재평가) · ●과열 = 20일 +20% 급등 뒤 3배 거래 클라이맥스 · ▼공매 = 공매도 비중 급증(40일 평균+2σ·1.25배↑, 미국 FINRA·국내 KRX, 최근 6개월)</span>
@@ -524,8 +524,8 @@ function drawOneil(){const el=document.getElementById('obody');if(!el)return;if(
   const st=U.filter(it=>it.id.startsWith(mk+':')&&it.m!=='ETF');
   const GN={B:'①',M:'①△',N:'②',R:'③',S:'④',W:'⑤'},gtxt=x=>x?[...x].map(g=>GN[g]||g).join(''):'없음';
   const inG=g=>it=>(it.grp||'').includes(g);
-  const G=[['B','① 매수 구간','종가가 피벗 ~ 피벗 +5% · 돌파 거래량 +40%↑ · 이전 상승 기준 충족 · 손절 −8%',st.filter(inG('B')).sort(byRS)],
-    ['M','①△ 매수 구간 · 조건 미달','종가가 피벗 ~ 피벗 +5%지만 돌파 거래량(+40%↑) 또는 이전 상승(30%↑, 평평한 바닥·정방형 20%↑)이 모자람',st.filter(inG('M')).sort(byRS)],
+  const G=[['B','① 매수 구간','종가가 피벗 ~ 피벗 +5% · 돌파 거래량 +40%↑ · 이전 상승 기준 충족(손잡이 달린 컵은 상승 직전 거래량 마름까지) · 손절 −8%',st.filter(inG('B')).sort(byRS)],
+    ['M','①△ 매수 구간 · 조건 미달','종가가 피벗 ~ 피벗 +5%지만 돌파 거래량(+40%↑) 또는 이전 상승(30%↑, 평평한 바닥·정방형 20%↑)이 모자람, 손잡이 달린 컵은 상승 직전 거래량이 마르지 않은 것도',st.filter(inG('M')).sort(byRS)],
     ['N','② 피벗 근접','바닥 형성 중 피벗까지 5% 이내, 또는 돌파했다가 피벗 아래 −5% 이내로 밀림(재돌파 대기) — 돌파 + 거래량 +40%↑ 대기',st.filter(inG('N')).sort((a,b)=>(a.pk?.[2]??99)-(b.pk?.[2]??99))],
     ['R','③ 최근 바닥돌파','최근 10거래일 ◆바닥돌파 신호',st.filter(inG('R')).sort(byRS)],
     ['S','④ RS 주도주','RS 90↑ · 상승 추세 — 하락장에서 버티는 다음 주도주 후보',st.filter(inG('S')).sort(byRS)],
@@ -1176,7 +1176,12 @@ function patLines(){patSer.forEach(x=>chA.removeSeries(x));patSer=[];if(!patOn()
   const P=J?.pat;if(!P)return;const st=snapT(P.hs||P.s)||bars[0].time,t1=bars[bars.length-1].time;
   const hl=(v,col,sty,ti)=>{const s_=chA.addLineSeries({color:col,lineWidth:1,lineStyle:sty,priceLineVisible:false,lastValueVisible:true,title:ti,crosshairMarkerVisible:false});
     s_.setData([{time:st,value:v},{time:t1,value:v}]);patSer.push(s_)};
-  hl(P.pv,'#26c6da',2,'피벗');hl(P.pv*1.05,'rgba(38,198,218,.45)',1,'매수+5%');if(P.st!=='형성 중')hl(P.stop,'rgba(239,83,80,.7)',1,'손절')}   // 손절선은 돌파 뒤에만
+  // 손잡이 달린 컵: 전고점–손잡이 시작 고점 추세선(매수점까지), 매수점 뒤는 그 값의 수평선(자료 pat.tl)
+  if(P.tl){const pts=[],ad=(t,v)=>{const x=snapT(t);if(x&&(!pts.length||x>pts[pts.length-1].time))pts.push({time:x,value:v})};
+    let [ta,va,tb,vb,tc,vc]=P.tl;if(ta<bars[0].time){const ms=t=>+new Date(t);va=va+(vb-va)*(ms(bars[0].time)-ms(ta))/(ms(tb)-ms(ta));ta=bars[0].time}
+    ad(ta,va);ad(tb,vb);ad(tc,vc);
+    const s_=chA.addLineSeries({color:'#ffca28',lineWidth:2,lineStyle:0,priceLineVisible:false,lastValueVisible:false,title:'',crosshairMarkerVisible:false});s_.setData(pts);patSer.push(s_)}
+  hl(P.pv,'#26c6da',2,P.tl?'매수점':'피벗');hl(P.pv*1.05,'rgba(38,198,218,.45)',1,'매수+5%');if(P.st!=='형성 중')hl(P.stop,'rgba(239,83,80,.7)',1,'손절')}   // 손절선은 돌파 뒤에만
 // 차트 패턴 선: 최근 3개 패턴의 꼭지를 잇는 점선 + 목선(헤드 앤 숄더)·두 변(삼각형)
 let cpSer=[];const CPN={ABCD:['A','B','C','D'],가틀리:['X','A','B','C','D'],뱃:['X','A','B','C','D'],버터플라이:['X','A','B','C','D'],크랩:['X','A','B','C','D'],사이퍼:['X','A','B','C','D'],
   쓰리드라이브:['','D1','R1','D2','R2','D3'],헤드앤숄더:['','왼어깨','','머리','','오른어깨'],삼각형:['A','B','C','D','E']};
