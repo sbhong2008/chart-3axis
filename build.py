@@ -25,6 +25,18 @@ import ewcheck
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+
+def _die_with_parent():
+    """워커 초기화: 빌드가 강제 종료되면 워커도 스스로 끝남(남아서 메모리를 차지하지 않게)"""
+    import multiprocessing as mp
+    import threading
+
+    def watch():
+        mp.parent_process().join()
+        os._exit(1)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 # ---------- 주요 지표 (홈 화면) ----------
 # (키, 소스, 심볼, 이름, 그룹)  소스: fdr = FinanceDataReader, yf = yfinance
 INDICES = [
@@ -498,7 +510,7 @@ def restore_submit(k, b, start):
         if _RP is None:
             import multiprocessing as mp
             from concurrent.futures import ProcessPoolExecutor
-            _RP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'))
+            _RP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'), initializer=_die_with_parent)
         RFUT[k] = _RP.submit(ewh_one, (k, b, None, start, EH_OLD[k], True))
 
 
@@ -610,7 +622,7 @@ def _ew_pool():
         if _EWP is None:
             import multiprocessing as mp
             from concurrent.futures import ProcessPoolExecutor
-            _EWP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'))
+            _EWP = ProcessPoolExecutor(max(2, os.cpu_count() or 2), mp_context=mp.get_context('spawn'), initializer=_die_with_parent)
         return _EWP
 
 
@@ -1029,7 +1041,7 @@ def main():
     t0 = time.time()
     try:
         from concurrent.futures import ProcessPoolExecutor
-        with ProcessPoolExecutor(max(2, (os.cpu_count() or 2))) as ex:
+        with ProcessPoolExecutor(max(2, (os.cpu_count() or 2)), initializer=_die_with_parent) as ex:
             for k, h in ex.map(ewh_one, [(k, b, d, st, EH_OLD.get(k, ())) for k, (b, d, st) in EWL.items()]):
                 EWH[k] = h
     except Exception as e:
@@ -1092,8 +1104,10 @@ def main():
                 it['eh'] = 1                                 # 목록 표시: 파동 시점 기록 있음(화면이 차트를 열 때 data/eh/<f>.json 을 받음)
         omk = mk if mk in ('KR', 'US') else {'한국': 'KR', '미국': 'US'}.get(it.get('g')) if mk == 'IX' else None
         if omk:                                              # 오닐: 종목·ETF = 신호·패턴·RS, 한·미 지수 = 패턴
+            ixk = {'KOSPI': 'KS11', 'KOSDAQ': 'KQ11', 'S&P500': 'GSPC', 'NASDAQ': 'IXIC'}.get(it['m'])   # 소속 지수(종목만) — 상대강도·지수 조정의 n배
+            ixb_ = bars.get(f'IX:{ixk}') if ixk else None
             if mk != 'IX':
-                osg = oneil.signals(b)
+                osg = oneil.signals(b, ixb_)
                 if it['m'] != 'ETF':
                     r['sigs'] = sorted(r['sigs'] + osg)      # 검증에 함께 넣음(종목만)
                 extra['os'] = [[b[i]['time'], k] for i, k in osg]
@@ -1102,13 +1116,14 @@ def main():
                     it['osl'] = [b[last[-1][0]]['time'], last[-1][1]]   # 최근 10거래일 마지막 오닐 신호
                 (rsetf if it['m'] == 'ETF' else rsraw)[it['id']] = oneil.rs_raw([x['close'] for x in b])
                 if it['m'] != 'ETF':
-                    GB[it['id']] = (b, r, osg)
+                    GB[it['id']] = (b, r, osg, ixb_)
             if mk in ('KR', 'US') and oneil.halted(b):
                 HALT.add(it['id'])
-            ixk = {'KOSPI': 'KS11', 'KOSDAQ': 'KQ11', 'S&P500': 'GSPC', 'NASDAQ': 'IXIC'}.get(it['m'])   # 지수 조정의 n배 점검용(종목만)
-            pat = oneil.base_now(b, bear[omk], bars.get(f'IX:{ixk}') if ixk else None)
+            pat = oneil.base_now(b, bear[omk], ixb_)
             if pat:
                 extra['pat'] = pat
+                if it['m'] != 'ETF' and mk != 'IX' and it['id'] not in HALT and (cl_ := oneil.cup_left(pat)) is not None:
+                    it['cup'] = cl_                          # 컵 찾기 목록: 남은 조건
                 c_ = b[-1]['close']
                 it['pk'] = [pat['k'], pat['st'], pat.get('gap'), pat['stg'], pat['pv'],
                             round((c_ / pat['pv'] - 1) * 100, 1), pat.get('bv'), pat.get('ok', 0), int(pat['ck'][0][1])]
@@ -1225,11 +1240,11 @@ def main():
                 bear_ = (ms_ or {}).get('st') != '상승 확인'
                 st_, raw = {}, {}
                 for i_ in ids:
-                    b_, r_, osg_ = GB[i_]
+                    b_, r_, osg_, ixs_ = GB[i_]
                     k_ = tixm[i_].get(d)
                     if k_ is None or k_ < 130:
                         continue
-                    x = oneil.day_state(b_, [y['close'] for y in b_], r_['adx'], r_['dir'], osg_, k_, bear_)
+                    x = oneil.day_state(b_, [y['close'] for y in b_], r_['adx'], r_['dir'], osg_, k_, bear_, ixs_)
                     st_[i_], raw[i_] = x, x[3]
                 rk_ = oneil.pct_rank(raw)
                 H[d] = {i_: g for i_, x in st_.items() if (g := oneil.letters(x[0], x[1], x[2], rk_.get(i_), x[4], x[5], x[6]))}
