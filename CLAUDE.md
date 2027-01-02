@@ -19,7 +19,7 @@
 - `prototype/` 샘플 데이터 시안(참고용, 배포 안 함)
 
 ## 데이터 (키·로그인 불필요)
-- 국내: FinanceDataReader `KRX-DESC` → KOSPI·KOSDAQ 보통주(코드 끝 0, 스팩 제외; 12/2 404 로 빌드 실패 → 3회 재시도 후 배포된 직전 universe 의 국내 목록·섹터·시가총액으로 대체, 신규 상장 미반영). 업종 = **네이버 증권 업종 79개**(m.stock.naver.com/api/stocks/industry, 로그인 불필요, `NAVER_SECTOR`로 대표 섹터 26개) — 2026-11 FDR Industry 가 전부 비어 교체, 실패 시 KSIC 규칙 대체·기타 30% 초과면 경고 로그. 일봉 = `fdr.DataReader`
+- 국내: FinanceDataReader `KRX-DESC` → KOSPI·KOSDAQ 보통주(코드 끝 0, 스팩 제외; 12/2 404 로 빌드 실패 → 3회 재시도 후 배포된 직전 universe 의 국내 목록·섹터·시가총액으로 대체, 신규 상장 미반영). 업종 = **네이버 증권 업종 79개**(m.stock.naver.com/api/stocks/industry, 로그인 불필요, `NAVER_SECTOR`로 대표 섹터 26개) — 2026-11 FDR Industry 가 전부 비어 교체, 실패 시 KSIC 규칙 대체·기타 30% 초과면 경고 로그. 일봉 = `kr_bars`(네이버 일봉 직접, 3,000일 — 2026-12-31 부터 5,000일↑ 요청이 403, FDR 은 6,000일 고정이라 국내 전 종목 실패·빌드 5번 연속 중단됨. 더 길게 받으면 큰 등급 파동이 바뀌므로 늘리지 않음, 처음 100종목 전부 실패면 바로 중단). 미국은 `us_last_day`(SPY 시세 시각)로 마지막 거래일을 정해 종가가 아직 없으면 최대 6분 기다리고, 빠진 종목은 한 번 더 받음, 20% 넘게 빠지면 경고(배포는 계속)
 - 미국: S&P500(GICS 섹터 한글, 목록 = FDR 위키백과 — 자동 요청 차단(429) 시 3회 재시도 후 배포된 직전 universe 의 S&P500 목록) + 나스닥 유동성 상위(20일 거래대금 3천만$↑·주가 5$↑, 업종→GICS 매핑) + 주요 ETF, 일봉 = yfinance (auto_adjust)
 - 주요 지표 26개: 한국 3개는 FDR(yfinance가 하루 늦음), 나머지 yfinance
 - 섹터지수: 소속 종목 동일가중(일간 변화율 평균 누적), 거래량 = 거래대금 합. id `SEC:KR<n>`

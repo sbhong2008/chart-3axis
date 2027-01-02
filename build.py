@@ -13,8 +13,10 @@ import argparse, datetime as dt, json, math, os, re, shutil, sys, time
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from zoneinfo import ZoneInfo
 
 import FinanceDataReader as fdr
+import pandas as pd
 import yfinance as yf
 
 from indicators import summary, forward_stats, BULL, BEAR
@@ -718,6 +720,24 @@ def ix_hole(b, start):
     return f'{d} 뒤 {g.days}일 빔' if g.days > 15 else None
 
 
+NAVER_DAYS = 3000   # 네이버 일봉 한 번 요청 일수(2026-12-31 부터 5,000일↑ 요청은 403 거부, FDR 은 6,000일로 고정이라 국내 전 종목 실패)
+
+
+def kr_bars(code, start):
+    """국내 종목 일봉: FDR 과 같은 네이버 자료(수정주가)를 거부되지 않는 일수로 직접 받음. 거부·오류는 예외(재시도), 자료 없음은 빈 목록."""
+    url = f'https://fchart.stock.naver.com/sise.nhn?timeframe=day&count={NAVER_DAYS}&requestType=0&symbol={code}'
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as r:
+        txt = r.read().decode('euc-kr', 'replace')
+    if '<chartdata' not in txt:
+        raise ValueError('네이버 일봉 응답 형식이 다름')
+    rows = [x.split('|') for x in re.findall(r'<item data="(.*?)" />', txt)]
+    if not rows:
+        return []
+    df = pd.DataFrame([[float(v) if v else math.nan for v in x[1:6]] for x in rows], columns=['Open', 'High', 'Low', 'Close', 'Volume'],
+                      index=pd.to_datetime([x[0] for x in rows], format='%Y%m%d')).sort_index()
+    return to_bars(df.loc[start:])
+
+
 def fetch_fdr(pairs, start, label):
     """pairs: [(id, fdr심볼)]"""
     res = {}
@@ -726,7 +746,7 @@ def fetch_fdr(pairs, start, label):
         err, ix = None, p[0].startswith('IX:')
         for k in range(6 if ix else 3):
             try:
-                b = to_bars(fdr.DataReader(p[1], LSTART or start))
+                b = to_bars(fdr.DataReader(p[1], LSTART or start)) if ix else kr_bars(p[1], LSTART or start)
                 if ix and (why := ix_hole(b, LSTART or start)):
                     raise ValueError(why)
                 return p[0], b
@@ -740,14 +760,50 @@ def fetch_fdr(pairs, start, label):
     with ThreadPoolExecutor(8) as ex:
         for n, f in enumerate(as_completed([ex.submit(one, p) for p in pairs]), 1):
             k, b = f.result(); res[k] = keep(k, b, start)
+            if n == 100 and not any(res.values()):           # 자료원이 통째로 막힘 → 끝까지 기다리지 않고 바로 중단
+                ex.shutdown(wait=False, cancel_futures=True)
+                sys.exit(f'{label} 처음 100종목을 하나도 못 받음 — 배포 중단(사이트는 직전 배포 유지)')
             if n % 500 == 0:
                 log(f'{label} {n}/{len(pairs)}')
     return res
 
 
-def fetch_yf(pairs, start, label, chunk=100):
-    """pairs: [(id, 야후심볼)]"""
-    res = {}
+def us_last_day(tries=4, wait=120):
+    """미국 마지막 정규장 마감일(SPY 시세 시각 기준 — 휴장일도 맞음). 야후 일봉에 그날 종가가 아직 없으면 기다렸다 다시 확인."""
+    day = None
+    for k in range(tries):
+        try:
+            t = yf.Ticker('SPY')
+            h = t.history(period='5d')
+            m = t.history_metadata
+            tm, end = m['regularMarketTime'], m['currentTradingPeriod']['regular']['end']
+            d = dt.datetime.fromtimestamp(tm, ZoneInfo('America/New_York')).date()
+            if time.time() < end and d == dt.datetime.fromtimestamp(end, ZoneInfo('America/New_York')).date():
+                return None                                  # 장중 — 마감 종가가 아직 없음
+            day = d.isoformat()
+            have = h['Close'].dropna().index[-1].strftime('%Y-%m-%d')
+            if have >= day:
+                return day
+            log(f'미국 {day} 종가가 야후 일봉에 아직 없음(마지막 {have}) {k + 1}/{tries}')
+        except Exception as e:
+            log('미국 마지막 거래일 확인 실패', e)
+        if k < tries - 1:
+            time.sleep(wait)
+    return day
+
+
+def fetch_yf(pairs, start, label, chunk=100, last=None):
+    """pairs: [(id, 야후심볼)], last = 있어야 할 마지막 거래일(모자란 종목은 한 번 더 받음)"""
+    res, stale, got = {}, 0, 0
+
+    def again(old):
+        """마지막 거래일 봉이 빠진 종목만 다시 받음 → {심볼: 일봉}"""
+        try:
+            d2 = yf.download(old, start=LSTART or start, group_by='ticker', auto_adjust=True, threads=True, progress=False)
+            return {s: to_bars(d2[s].dropna(how='all')) for s in old}
+        except Exception as e:
+            log(label, '다시 받기 실패', e); return {}
+
     for k in range(0, len(pairs), chunk):
         part = pairs[k:k + chunk]
         syms = [s for _, s in part]
@@ -755,12 +811,29 @@ def fetch_yf(pairs, start, label, chunk=100):
             df = yf.download(syms, start=LSTART or start, group_by='ticker', auto_adjust=True, threads=True, progress=False)
         except Exception as e:
             log(label, '묶음 실패', e); continue
+        raw = {}
+        for _, s in part:
+            try:
+                raw[s] = to_bars(df[s].dropna(how='all')) if len(syms) > 1 else to_bars(df.dropna(how='all'))
+            except Exception:
+                raw[s] = []
+        if last:
+            old = [s for s in syms if raw[s] and raw[s][-1]['time'] < last]
+            for s, b in (again(old) if old else {}).items():
+                if b and b[-1]['time'] > raw[s][-1]['time']:
+                    raw[s] = b
+            got += sum(1 for s in syms if raw[s])
+            stale += sum(1 for s in syms if raw[s] and raw[s][-1]['time'] < last)
         for i, s in part:
             try:
-                res[i] = keep(i, to_bars(df[s].dropna(how='all')) if len(syms) > 1 else to_bars(df.dropna(how='all')), start)
+                res[i] = keep(i, raw[s], start)
             except Exception:
                 res[i] = []
         log(f'{label} {min(k + chunk, len(pairs))}/{len(pairs)}')
+    if last:
+        log(f'{label} 마지막 거래일 {last}: 그날 종가 없는 종목 {stale}/{got}')
+        if stale > got * .2:
+            print(f'::warning::{label} {last} 종가가 빠진 종목 {stale}/{got} — 화면 종가가 하루 이상 늦음', flush=True)
     return res
 
 
@@ -987,7 +1060,7 @@ def main():
         if mk == 'KR':
             bars.update(fetch_fdr([(it['id'], it['id'][3:]) for it in uni], start, 'KR'))
         else:
-            bars.update(fetch_yf([(it['id'], it['id'][3:].replace('.', '-')) for it in uni], start, 'US', chunk=200))
+            bars.update(fetch_yf([(it['id'], it['id'][3:].replace('.', '-')) for it in uni], start, 'US', chunk=200, last=us_last_day()))
             # 나스닥 추가분은 유동성 필터
             keep = []
             for it in uni:
